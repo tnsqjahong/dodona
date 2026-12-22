@@ -2,8 +2,10 @@
 import { airOf } from "./air.ts";
 import { saidBy, lastBefore, spansOf, thereAt, type Facts, type Post } from "./facts.ts";
 import type { Followers } from "./passing.ts";
-import { encounter, followersAt, liftOf, whoReacts, type Likely } from "./people.ts";
-import { ageOf, onward, sketchOf } from "./totals.ts";
+import { encounter } from "./memory.ts";
+import { crowdOf, followersAt, whoReacts, type Likely } from "./people.ts";
+import type { Guess } from "./solve.ts";
+import { ageOf, growthOf, onward, sketchOf } from "./totals.ts";
 import { modelOf, type World } from "./world.ts";
 
 /** What the world held likely about one such post, next to what came. People and accounts are numbered as in the world asked. */
@@ -11,10 +13,11 @@ export type Asked = {
   account: number;
   /** Null for a post it had already seen: who came first is no longer to be foretold. */
   likely: Likely[] | null;
-  /** Of the people it knew, those who reacted. */
+  /** Of the people it knew, those who came; and of those, who did each kind of thing. */
   reacted: Set<number>;
-  /** On the log scale: `actual` against `mean`, which may be off by each of `spreads` as well as by the next. `growth` is what age adds. */
-  numbers: { metric: string; at: number; age: number; mean: number; spreads: Float64Array; actual: number; growth: number }[];
+  did: Map<string, Set<number>>;
+  /** On the log scale: `actual` against what was held likely. `growth` is what age adds. */
+  numbers: { metric: string; at: number; age: number; guess: Guess; actual: number; growth: number }[];
 };
 
 /** Asked about a post it had seen, it goes on from the last it knew; null where nothing came since. */
@@ -50,16 +53,17 @@ export function asker(world: World, all: Facts): (post: Post & { postedAt: numbe
     }), followers(channel)) : null;
     const sketch = sketchOf(context, {
       account, channel, at, text, format, traits, reply: post.replyTo !== null, quote: post.quoteOf !== null, answers,
-    }, likely?.length ? liftOf(likely) : (index !== undefined && people?.lifts.get(index)) || 0);
+    }, likely?.length ? crowdOf(people!, likely) : (index !== undefined && people?.crowds.get(index)) || null);
     const numbers = [...post.numbers].flatMap(([metric, readings]) => {
       const last = readings.at(-1)!;
       const model = modelOf(world, channel, metric, account);
       if (!model || (known && last.at <= facts.at)) return [];
       const age = ageOf(last.at, at);
-      return [{ metric, at: last.at, age, ...onward(model, facts, sketch, known?.numbers.get(metric) ?? [], age), actual: Math.log1p(last.value), growth: model.effects.at(-1)! }];
+      return [{ metric, at: last.at, age, guess: onward(model, facts, sketch, known?.numbers.get(metric) ?? [], age), actual: Math.log1p(last.value), growth: growthOf(model) }];
     });
-    return known && numbers.length === 0 ? null : {
-      account, likely, numbers, reacted: new Set([...post.reactors.keys()].map(personHere).filter((reactor) => crowd?.has(reactor))),
-    };
+    if (known && numbers.length === 0) return null;
+    const came = [...post.reactors].map(([person, { kinds }]) => ({ person: personHere(person), kinds })).filter(({ person }) => crowd?.has(person));
+    const did = new Map([...new Set(came.flatMap(({ kinds }) => [...kinds.keys()]))].map((kind) => [kind, new Set(came.filter(({ kinds }) => kinds.has(kind)).map(({ person }) => person))]));
+    return { account, likely, numbers, reacted: new Set(came.map(({ person }) => person)), did };
   };
 }

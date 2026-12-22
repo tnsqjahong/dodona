@@ -5,7 +5,7 @@ import type { Facts } from "./facts.ts";
 
 export type Watched = { account: string; channel: string; handle: string; steps: number | null; did: number };
 
-/** Person -> how many steps from the company, going from person to person along reactions. Whoever no path leads to is not in it. */
+/** Person -> how many steps from the company, going from person to person along what they do about each other and their posts. Whoever no path leads to is not in it. */
 export function stepsFromCompany(facts: Facts): Map<number, number> {
   const ties = facts.people.map(() => new Set<number>());
   for (const { person, reactors } of facts.posts) {
@@ -13,6 +13,10 @@ export function stepsFromCompany(facts: Facts): Map<number, number> {
       ties[person]!.add(reactor);
       ties[reactor]!.add(person);
     }
+  }
+  for (const { from, to } of facts.bonds) {
+    ties[from]!.add(to);
+    ties[to]!.add(from);
   }
   const steps = new Map<number, number>();
   for (const { company, person } of facts.accounts) if (company) steps.set(person, 0);

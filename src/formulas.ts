@@ -1,25 +1,35 @@
-// The formulas that may say how what is seen of someone turns into the chance
-// that they come. None is held to be the right one: they compete on the latest
-// part of what really happened, which they were not shown, and are chosen anew
-// whenever more is known. To try another way of thinking, add it to the list.
+// The formulas that may say how what is to be seen turns into what comes of it:
+// whether someone comes, what they do, how large a number gets. None is held to
+// be the right one: they are asked about the latest part of what really
+// happened, which they were not shown, and each has as much of a say as it is
+// often right, for each thing foretold apart, and anew whenever more is known.
+// To try another way of thinking, add it to the list.
 import { FINE } from "./fine.ts";
-import { byLuck, dot, fitWeighed, logistic, striking, SURE, tail } from "./solve.ts";
+import { belief, dot, fitWeighed, tail, type Loss } from "./solve.ts";
 
-/** One person before one post: what was to be seen, and whether they came. `x[0]` is always 1. `of`: the post, and the person. */
-export type Case = { x: Float32Array; hit: number; weight: number; of: readonly [post: number, person: number] };
-/** The log odds that someone comes, from what is to be seen of them. */
+/** One case: what was to be seen (`x[0]` is always 1) and what came. `of`: the post, and the person or account, it belongs to. */
+export type Case = { x: Float32Array; y: number; weight: number; of: readonly [post: number, who: number] };
+/** What is expected, from what is to be seen: log odds of a chance, or a size. */
 export type Fitted = (x: Float32Array) => number;
 /**
- * `fit` answers what was learned, as plain data that can be kept; `odds` reads
- * it. `prior`: the weights to start from in a plain sum; most are 0.
+ * `fit` answers what was learned, as plain data that can be kept; `read` reads
+ * it. `prior`: the weights to start from in a plain sum; most are 0. `loss`:
+ * what it is to be off.
  */
-export type Formula<T = any> = { name: string; fit: (cases: Case[], prior: number[]) => T; odds: (learned: T) => Fitted };
+export type Formula<T = any> = { name: string; fit: (cases: Case[], prior: number[], loss: Loss) => T; read: (learned: T) => Fitted };
+
+/** The plain sum the others begin from: for the same cases it is found once. */
+const found = new WeakMap<Case[], Float64Array>();
+const sumOf = (cases: Case[], prior: number[], loss: Loss): Float64Array => {
+  if (!found.has(cases)) found.set(cases, fitWeighed(cases, prior, loss));
+  return found.get(cases)!;
+};
 
 /** Everything adds up, each with its own weight. */
 export const sum: Formula<Float64Array> = {
   name: "sum",
-  fit: (cases, prior) => fitWeighed(cases, prior),
-  odds: (weights) => (x) => dot(weights, x),
+  fit: sumOf,
+  read: (weights) => (x) => dot(weights, x),
 };
 
 type Pairs = { weights: Float64Array; two: [number, number][]; middle: Float64Array; spread: Float64Array };
@@ -31,26 +41,27 @@ function widened({ two, middle, spread }: Omit<Pairs, "weights">, x: Float32Arra
   return wide;
 }
 
-/** Two things together may do more, or less, than each apart. Every pair is tried on what the sum leaves over; those that say more than luck would are weighed. */
+/** Two things together may do more, or less, than each apart. Every pair is tried on what the sum leaves over, and those there is most evidence for are weighed. */
 export const pairs: Formula<Pairs> = {
   name: "pairs",
-  fit: (cases, prior) => {
-    const plain = fitWeighed(cases, prior);
+  fit: (cases, prior, loss) => {
+    const plain = sumOf(cases, prior, loss);
     const total = cases.reduce((all, { weight }) => all + weight, 0);
     const [middle, square, none] = [new Float64Array(prior.length), new Float64Array(prior.length), new Float64Array(prior.length)];
     for (const { x, weight } of cases) for (let i = 0; i < x.length; i++) { if (x[i] === 0) none[i]! += weight; else { middle[i]! += (weight * x[i]!) / total; square[i]! += (weight * x[i]! * x[i]!) / total; } }
     // What is not so for most stays nothing where it is not so; anything else is taken from its middle.
     none.forEach((times, i) => { if (times > total / 2) middle[i] = 0; });
     const spread = square.map((all, i) => Math.sqrt(Math.max(all - middle[i]! ** 2, 0)));
-    const varying = prior.flatMap((_, i) => (i > 0 && spread[i]! > 1e-9 ? [i] : []));
+    // What differs only as far as numbers can be written down does not differ.
+    const varying = prior.flatMap((_, i) => (i > 0 && spread[i]! > 1e-5 * (1 + Math.abs(middle[i]!)) ? [i] : []));
     const n = varying.length;
     // What each pair would add, post by post: those before one post share their luck.
     const [lean, own, here] = [new Float64Array(n * n), new Float64Array(n * n), new Float64Array(n * n)];
     const [z, some] = [new Float64Array(n), new Int32Array(n)];
     for (const post of Map.groupBy(cases, ({ of }) => of[0]).values()) {
       here.fill(0);
-      for (const { x, hit, weight } of post) {
-        const off = weight * (hit - logistic(dot(plain, x)));
+      for (const { x, y, weight } of post) {
+        const off = weight * loss.slope(dot(plain, x), y);
         let count = 0;
         for (let k = 0; k < n; k++) { const i = varying[k]!; if (x[i] !== middle[i]) { z[count] = (x[i]! - middle[i]!) / spread[i]!; some[count++] = k; } }
         for (let a = 0; a < count; a++) {
@@ -64,10 +75,10 @@ export const pairs: Formula<Pairs> = {
       const at = a * n + b;
       return { two: [j, i] as [number, number], luck: own[at] === 0 ? 1 : 2 * tail(Math.abs(lean[at]!) / Math.sqrt(own[at]!)) };
     }));
-    const way = { two: striking(tried).map(({ two }) => two), middle, spread };
-    return { ...way, weights: way.two.length === 0 ? plain : fitWeighed(cases.map((each) => ({ ...each, x: widened(way, each.x) })), [...prior, ...way.two.map(() => 0)]) };
+    const way = { two: tried.sort((a, b) => a.luck - b.luck).slice(0, FINE.pairs).map(({ two }) => two), middle, spread };
+    return { ...way, weights: way.two.length === 0 ? plain : fitWeighed(cases.map((each) => ({ ...each, x: widened(way, each.x) })), [...prior, ...way.two.map(() => 0)], loss) };
   },
-  odds: (learned) => (x) => dot(learned.weights, widened(learned, x)),
+  read: (learned) => (x) => dot(learned.weights, widened(learned, x)),
 };
 
 /** Questions in the order they are asked: after the one at `k` comes `2k + 1` for no and `2k + 2` for yes, and after the last of them an answer. */
@@ -86,8 +97,8 @@ const answer = ({ at, over, leaves }: Tree, x: Float32Array) => {
  */
 export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
   name: "trees",
-  fit: (cases, prior) => {
-    const base = sum.fit(cases, prior);
+  fit: (cases, prior, loss) => {
+    const base = sumOf(cases, prior, loss);
     const size = prior.length;
     const cuts = prior.map((_, i) => {
       const seen = Float64Array.from(cases, ({ x }) => x[i]!).sort();
@@ -109,7 +120,7 @@ export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
       from[row + 1] = marks.length;
     });
     const mark = Int32Array.from(marks);
-    const hits = Float64Array.from(cases, ({ hit }) => hit);
+    const came = Float64Array.from(cases, ({ y }) => y);
     const weights = Float64Array.from(cases, ({ weight }) => weight);
     const fifth = new Map([...new Set(cases.map(({ of }) => of[0]))].map((post, k) => [post, k % FINE.held === 0]));
     const held = Uint8Array.from(cases, ({ of }) => (fifth.get(of[0]) ? 1 : 0));
@@ -119,7 +130,7 @@ export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
       const now = start.slice();
       const off = () => {
         let all = 0;
-        for (let row = 0; row < n; row++) if (held[row]) { const p = logistic(now[row]!); all -= weights[row]! * Math.log(Math.max(hits[row] ? p : 1 - p, 1e-12)); }
+        for (let row = 0; row < n; row++) if (held[row]) all += weights[row]! * loss.cost(now[row]!, came[row]!);
         return all;
       };
       const made: Tree[] = [];
@@ -130,7 +141,7 @@ export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
       while (made.length - kept < 1 / FINE.step) {
         const tree: Tree = { at: new Array(inner).fill(0), over: new Array(inner).fill(Infinity), leaves: [] };
         const cut = new Uint8Array(inner).fill(255);
-        for (let row = 0; row < n; row++) { const p = logistic(now[row]!); slope[row] = weights[row]! * (hits[row]! - p); curve[row] = weights[row]! * p * (1 - p); }
+        for (let row = 0; row < n; row++) { slope[row] = weights[row]! * loss.slope(now[row]!, came[row]!); curve[row] = weights[row]! * loss.curve(now[row]!, came[row]!); }
         node.fill(0);
         for (let level = 0; level < depth; level++) {
           const [first, count, block] = [2 ** level - 1, 2 ** level, size * wide];
@@ -168,7 +179,8 @@ export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
         made.push(tree);
         for (let row = 0; row < n; row++) now[row]! += tree.leaves[node[row]! - inner]!;
         const cost = off();
-        if (cost < best) [best, kept] = [cost, made.length];
+        // Where all came alike there would be no end of ever smaller gains.
+        if (cost < best - FINE.gain) [best, kept] = [cost, made.length];
       }
       made.length = kept;
       return { made, off: best };
@@ -180,26 +192,37 @@ export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
       best = next;
     }
   },
-  odds: ({ base, made }) => (x) => made.reduce((all, tree) => all + answer(tree, x), dot(base, x)),
+  read: ({ base, made }) => (x) => made.reduce((all, tree) => all + answer(tree, x), dot(base, x)),
 };
 
 export const FORMULAS: Formula[] = [sum, pairs, trees];
 
+/** One formula's part in what is said: how far off it was on what came last, how much of a say that gives it, and what it learned from all. */
+export type Voice = { name: string; off: number; say: number; learned: unknown };
+
+/** What they say together, each as far as it has a say. */
+export const together = (formulas: Formula[], said: Voice[]): Fitted => {
+  const read = said.flatMap(({ name, say, learned }) => (say > 0 ? [{ say, of: formulas.find((each) => each.name === name)!.read(learned) }] : []));
+  return (x) => read.reduce((sum, { say, of }) => sum + say * of(x), 0);
+};
+
+/** What they said together of one of the cases that came last, before it was shown to them, and what came. */
+export type Tested = { said: number; y: number; weight: number };
+
 /**
- * The formula that says best what came last after learning from what came
- * before. A later one in the list only takes the place of an earlier one if
- * it is better than luck would make it look. `cases` in the order they
- * happened; `missed`: how far off such a chance is from what happened.
+ * Asks them all: each learns from what came before and is asked about what came
+ * last, and then learns from all. `cases` in the order they happened.
  */
-export function choose<C extends Case>(formulas: Formula[], cases: C[], prior: number[], missed: (one: C, alone: number) => number): { formula: Formula; marks: { name: string; off: number }[] } {
+export function consult(formulas: Formula[], cases: Case[], prior: number[], loss: Loss): { said: Voice[]; tested: Tested[] } {
   const cut = Math.floor(cases.length * (1 - FINE.latest));
   const [before, after] = [cases.slice(0, cut), cases.slice(cut)];
-  const told = formulas.map((formula) => {
-    const fitted = before.some(({ hit }) => hit) ? formula.odds(formula.fit(before, prior)) : () => 0;
-    return { formula, off: after.map((one) => missed(one, logistic(fitted(one.x)))) };
-  });
-  const of = after.map((one) => one.of[0]);
-  const best = told.reduce((a, b) => (byLuck(a.off, b.off, of) * (formulas.length - 1) < 1 - SURE ? b : a));
+  const enough = before.some(({ y }) => y) && after.length > 0;
+  const told = formulas.map((formula) => (enough ? formula.read(formula.fit(before, prior, loss)) : () => 0));
+  const off = told.map((fitted) => after.map(({ x, y, weight }) => weight * loss.cost(fitted(x), y)));
+  const say = belief(off, after.map((one) => one.of[0]));
   const total = after.reduce((all, { weight }) => all + weight, 0) || 1;
-  return { formula: best.formula, marks: told.map(({ formula: { name }, off }) => ({ name, off: off.reduce((a, b) => a + b, 0) / total })) };
+  return {
+    said: formulas.map((formula, i) => ({ name: formula.name, off: off[i]!.reduce((sum, each) => sum + each, 0) / total, say: say[i]!, learned: say[i]! > 0 ? formula.fit(cases, prior, loss) : null })),
+    tested: after.map(({ x, y, weight }) => ({ y, weight, said: told.reduce((sum, fitted, i) => sum + say[i]! * fitted(x), 0) })),
+  };
 }

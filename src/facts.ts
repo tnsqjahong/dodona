@@ -5,6 +5,9 @@ export type Reading = { at: number; value: number };
 /** What was seen of something under any name, oldest first: numbers, and words. */
 export type Seen = { numbers: Map<string, Reading[]>; words: Map<string, { at: number; value: string }[]> };
 
+/** When something was done, if that was seen, and when it was noticed. */
+export type When = { at: number | null; seenAt: number };
+
 export type Post = {
   id: string;
   account: number;
@@ -19,8 +22,8 @@ export type Post = {
   quoteOf: number | null;
   /** Metric -> what was read off it, oldest first. */
   numbers: Map<string, Reading[]>;
-  /** People seen reacting to it, whatever the reaction was. `at` is when, if that was seen; `seenAt` when it was noticed. */
-  reactors: Map<number, { kinds: Set<string>; at: number | null; seenAt: number }>;
+  /** People seen doing something about it: what they did, each kind with when; and when they first did anything. Buying by way of it is one of those things. */
+  reactors: Map<number, When & { kinds: Map<string, When> }>;
 };
 
 export type Account = {
@@ -31,14 +34,16 @@ export type Account = {
   person: number;
 } & Seen;
 
-/** Something done with one of the company's products. `via`: the post it came by way of. */
-export type Deed = { kind: string; product: string; via: number | null; at: number | null; seenAt: number };
+/** Something done with one of the company's products, from this account. `via`: the post it came by way of. */
+export type Deed = When & { kind: string; product: string; via: number | null; account: number };
+/** Something one person did about another, not about a post: followed them, mentioned them. */
+export type Bond = When & { from: number; to: number; kind: string; channel: string };
 
 /** One person: every account they said is theirs. */
 export type Person = { accounts: number[]; posts: number[]; reactedTo: number[]; did: Deed[] };
 
 /** `deeds`: the kinds of things done with the products that were ever seen coming by way of a post. They are among the numbers of the company's posts. */
-export type Facts = { at: number; accounts: Account[]; people: Person[]; posts: Post[]; deeds: Set<string>; world: Seen };
+export type Facts = { at: number; accounts: Account[]; people: Person[]; posts: Post[]; bonds: Bond[]; deeds: Set<string>; world: Seen };
 
 /** The interaction by which a person says another account is theirs too. */
 const SAME_PERSON = "same_as";
@@ -92,27 +97,34 @@ export function build(raw: RawAt): Facts {
     };
   });
 
-  const react = (person: number, target: number, kind: string, at: number | null, seenAt: number) => {
+  const earlier = (a: When, b: When): When => ({ at: a.at === null ? b.at : b.at === null ? a.at : Math.min(a.at, b.at), seenAt: Math.min(a.seenAt, b.seenAt) });
+  const react = (person: number, target: number, kind: string, when: When) => {
     const post = posts[target]!;
     if (person === post.person) return;
     const before = post.reactors.get(person);
-    if (before) {
-      before.kinds.add(kind);
-      if (at !== null && (before.at === null || at < before.at)) before.at = at;
-      before.seenAt = Math.min(before.seenAt, seenAt);
-    } else {
-      post.reactors.set(person, { kinds: new Set([kind]), at, seenAt });
-      people[person]!.reactedTo.push(target);
-    }
+    if (!before) people[person]!.reactedTo.push(target);
+    const kinds = before?.kinds ?? new Map<string, When>();
+    kinds.set(kind, kinds.has(kind) ? earlier(kinds.get(kind)!, when) : when);
+    post.reactors.set(person, { ...(before ? earlier(before, when) : when), kinds });
   };
   for (const post of posts) {
-    if (post.replyTo !== null) react(post.person, post.replyTo, "reply", post.postedAt, post.seenAt);
-    if (post.quoteOf !== null) react(post.person, post.quoteOf, "quote", post.postedAt, post.seenAt);
+    if (post.replyTo !== null) react(post.person, post.replyTo, "reply", { at: post.postedAt, seenAt: post.seenAt });
+    if (post.quoteOf !== null) react(post.person, post.quoteOf, "quote", { at: post.postedAt, seenAt: post.seenAt });
   }
-  for (const { actor, kind, post, product, via, at, observedAt } of raw.interactions) {
-    const { person } = accounts[account(actor)]!;
-    if (post !== null && postIndex.has(post)) react(person, postIndex.get(post)!, kind, at, observedAt);
-    if (product !== null) people[person]!.did.push({ kind, product, via: via === null ? null : (postIndex.get(via) ?? null), at, seenAt: observedAt });
+  const bonds: Bond[] = [];
+  for (const { actor, kind, post, account: other, product, via, at, observedAt } of raw.interactions) {
+    const { person, channel } = accounts[account(actor)]!;
+    const when = { at, seenAt: observedAt };
+    if (post !== null && postIndex.has(post)) react(person, postIndex.get(post)!, kind, when);
+    if (other !== null && kind !== SAME_PERSON) {
+      const to = accounts[account(other)]!.person;
+      if (to !== person) bonds.push({ from: person, to, kind, channel, ...when });
+    }
+    if (product !== null) {
+      const by = via === null ? null : (postIndex.get(via) ?? null);
+      people[person]!.did.push({ kind, product, via: by, account: account(actor), ...when });
+      if (by !== null) react(person, by, kind, when);
+    }
   }
 
   const world: Seen = { numbers: new Map(), words: new Map() };
@@ -134,7 +146,7 @@ export function build(raw: RawAt): Facts {
   const deeds = countDeeds(posts, people, (post) => accounts[post.account]!.company && !raw.unwatched?.has(post.id));
   for (const { numbers } of [...posts, ...accounts, world]) for (const readings of numbers.values()) readings.sort((a, b) => a.at - b.at);
   for (const { words } of [...accounts, world]) for (const readings of words.values()) readings.sort((a, b) => a.at - b.at);
-  return { at: raw.at, accounts, people, posts, deeds, world };
+  return { at: raw.at, accounts, people, posts, bonds, deeds, world };
 }
 
 /**

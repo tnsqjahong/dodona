@@ -34,8 +34,10 @@ export type Portrait = {
   facts: {
     posts: { id: string; at: string | null; text: string | null; channel: string; reactors: number }[];
     reactedTo: { id: string; at: string | null; text: string | null; author: Name; kinds: string[] }[];
-    /** Who they answer or like, and who answers or likes them. */
+    /** About whose posts they do something, and who does about theirs. */
     ties: { person: Name; theirs: number; back: number }[];
+    /** Whom they follow or mention, by what it is called, and who does so to them. */
+    bonds: { kind: string; to: Name[]; from: Name[] }[];
   };
   guesses: {
     /** Channel -> how many times as often as the usual person they react. */
@@ -71,9 +73,12 @@ export function whoIs({ facts, people }: World, account: string): Portrait | nul
       reactedTo: reactedTo.toSorted(byPost(facts)).map((i) => {
         const { id, text, person, reactors } = facts.posts[i]!;
         const { kinds, at } = reactors.get(found.person)!;
-        return { id, at: iso(at), text, author: name(person), kinds: [...kinds] };
+        return { id, at: iso(at), text, author: name(person), kinds: [...kinds.keys()] };
       }),
       ties: [...ties].map(([person, counts]) => ({ person: name(person), ...counts })).sort((a, b) => b.theirs + b.back - a.theirs - a.back || a.person.handle.localeCompare(b.person.handle)),
+      bonds: Array.from(Map.groupBy(facts.bonds.filter(({ from, to }) => from === found.person || to === found.person), ({ kind }) => kind), ([kind, all]) => ({
+        kind, to: [...new Set(all.filter(({ from }) => from === found.person).map(({ to }) => to))].map(name), from: [...new Set(all.filter(({ to }) => to === found.person).map(({ from }) => from))].map(name),
+      })),
     },
     guesses: { pace, hour: steady ? Math.round(((Math.atan2(y, x) / (2 * Math.PI)) * 24 + 24) % 24) % 24 : null },
   };

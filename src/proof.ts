@@ -10,7 +10,7 @@ const DAY = 86_400_000;
 export type Came = {
   /** Accounts of this one person. */
   accounts: string[];
-  /** How they reacted; none for someone only seen coming by way of the posts. */
+  /** What they did about the posts, or by way of them. */
   kinds: string[];
   at: number | null;
   /** Whether they were in the world before the posts appeared. */
@@ -21,7 +21,7 @@ export type Came = {
   then: { kind: string; product: string; at: number | null; through: boolean }[];
 };
 
-/** Everyone who reacted to these posts or came by way of them. The company itself does not count. */
+/** Everyone who did something about these posts or by way of them. The company itself does not count. */
 export function cameOf(facts: Facts, ids: string[]): Came[] {
   const wanted = new Set(ids);
   const posts = new Set(facts.posts.flatMap(({ id }, i) => (wanted.has(id) ? [i] : [])));
@@ -35,14 +35,11 @@ export function cameOf(facts: Facts, ids: string[]): Came[] {
     for (const [person, { kinds, at }] of facts.posts[i]!.reactors) {
       const before = came.get(person);
       came.set(person, {
-        kinds: new Set([...(before?.kinds ?? []), ...kinds]),
+        kinds: new Set([...(before?.kinds ?? []), ...kinds.keys()]),
         at: before?.at != null && (at === null || before.at < at) ? before.at : at,
       });
     }
   }
-  facts.people.forEach(({ did }, person) => {
-    if (!came.has(person) && did.some(({ via }) => through(via))) came.set(person, { kinds: new Set(), at: null });
-  });
 
   return [...came].filter(([person]) => !company.has(person)).map(([person, { kinds, at }]) => {
     const { accounts, posts: own, reactedTo, did } = facts.people[person]!;

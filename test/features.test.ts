@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build, compare, estimate, knowable, learned, pack, score, unpack, type Action, type Case, type Raw } from "../src/index.ts";
-import { choose, FORMULAS } from "../src/formulas.ts";
+import { consult, FORMULAS } from "../src/formulas.ts";
 import { market } from "../src/market.ts";
-import { fitWeighed, logistic, normal, random } from "../src/solve.ts";
+import { CHANCE, fitWeighed, logistic, normal, random } from "../src/solve.ts";
 
 const DAY = 86_400_000;
 const { raw, end } = market({ posts: 500, people: 160 });
@@ -51,19 +51,41 @@ test("so is something about the world at large, and it moves the numbers", () =>
   assert.ok(wild > 5 * still, `${still} when still, ${wild} when stirred`);
 });
 
-test("the formula that says best what came last is the one that is used", () => {
-  const cases = (chance: (a: number, b: number) => number): Case[] => {
-    const next = random(9);
-    return Array.from({ length: 4000 }, (_, i) => {
-      const [a, b] = [2 * next() - 1, 2 * next() - 1];
-      return { x: Float32Array.of(1, a, b), hit: next() < logistic(chance(a, b)) ? 1 : 0, weight: 1, of: [Math.floor(i / 10), i % 10] };
-    });
+/** Cases in which someone comes with these log odds. */
+const casesOf = (count: number, chance: (a: number, b: number) => number, seed = 9): Case[] => {
+  const next = random(seed);
+  return Array.from({ length: count }, (_, i) => {
+    const [a, b] = [2 * next() - 1, 2 * next() - 1];
+    return { x: Float32Array.of(1, a, b), y: next() < logistic(chance(a, b)) ? 1 : 0, weight: 1, of: [Math.floor(i / 10), i % 10] };
+  });
+};
+
+test("each formula has as much of a say as it is right", () => {
+  const most = (chance: (a: number, b: number) => number) => {
+    const { said } = consult(FORMULAS, casesOf(4000, chance), [0, 0, 0], CHANCE);
+    assert.ok(Math.abs(said.reduce((sum, { say }) => sum + say, 0) - 1) < 1e-9);
+    return said.reduce((a, b) => (b.say > a.say ? b : a)).name;
   };
-  const best = (chance: (a: number, b: number) => number) =>
-    choose(FORMULAS, cases(chance), [0, 0, 0], ({ hit }, p) => -Math.log(hit ? p : 1 - p)).formula.name;
-  assert.equal(best((a, b) => 2 * a - b), "sum");
-  assert.equal(best((a, b) => 4 * a * b), "pairs");
-  assert.equal(best((a, b) => (a > 0.3 && b < 0 ? 2 : -2)), "trees");
+  assert.equal(most((a, b) => 4 * a * b), "pairs");
+  assert.equal(most((a, b) => (a > 0.3 && b < 0 ? 2 : -2)), "trees");
+});
+
+test("what is faint at first is believed faintly, and more each time it is seen again", () => {
+  // The same truth, seen ten times and a thousand times over; and a thing that is nothing, seen as often.
+  const kept = [100, 400, 1600, 6400].map((count) => {
+    const mean = [0, 0, 0];
+    const times = 12;
+    for (let seed = 0; seed < times; seed++) {
+      const cases = casesOf(count, (a) => 0.35 * a, seed + 1);
+      const weights = fitWeighed(cases, [0, 0, 0], CHANCE);
+      assert.ok(weights[1] !== 0 && weights[2] !== 0);
+      weights.forEach((weight, i) => (mean[i]! += (i === 2 ? Math.abs(weight) : weight) / times));
+    }
+    return { real: mean[1]!, nothing: mean[2]! };
+  });
+  // Both are held possible at first; then the one comes to stand out, and the other fades.
+  for (let i = 1; i < kept.length; i++) assert.ok(kept[i]!.nothing < kept[i - 1]!.nothing / 1.3, JSON.stringify(kept));
+  assert.ok(kept[0]!.nothing > 0.1 && kept[0]!.real > 0.1 && Math.abs(kept[3]!.real - 0.35) < 0.05 && kept[3]!.nothing < 0.03, JSON.stringify(kept));
 });
 
 test("a world that was kept and opened again answers as before", () => {
@@ -78,10 +100,10 @@ test("what is learned settles, however rare and extreme a thing is", () => {
   const next = random(4);
   const cases = Array.from({ length: 3000 }, () => {
     const [a, far] = [2 * next() - 1, next() < 0.005 ? 3000 * next() : 0];
-    return { x: Float32Array.of(1, a, far), hit: next() < logistic(a - 1 - far / 500) ? 1 : 0, weight: 1 };
+    return { x: Float32Array.of(1, a, far), y: next() < logistic(a - 1 - far / 500) ? 1 : 0, weight: 1 };
   });
-  const [, weight, rare] = fitWeighed(cases, [0, 0, 0]);
-  assert.ok(Math.abs(weight! - 1) < 0.25 && Math.abs(rare! + 1 / 500) < 0.02, `${weight} ${rare}`);
+  const [, weight, rare] = fitWeighed(cases, [0, 0, 0], CHANCE);
+  assert.ok(Math.abs(weight! - 1) < 0.25 && rare! < 0 && rare! > -0.2, `${weight} ${rare}`);
 });
 
 test("what others did once each tells what our first would do", () => {

@@ -9,18 +9,27 @@ export const FINE = {
   search: 1_500,
   learn: 20_000,
   /** People looked at to say how much more than usual a post moves: of those who came, and of those who did not. */
-  lift: 50,
+  lift: 30,
   /** Posts looked at to say how far numbers spread, and asked about in each stretch of time when marking. */
   spread: 1_000,
   marks: 300,
-  /** Spreads that may well be true, taken along instead of the likeliest alone. */
+  /** Posts on which formulas compete to say how large numbers get. */
+  contest: 3_000,
+  /** How many sums are kept at hand while the best are looked for. */
+  recent: 64,
+  /** Rounds of looking for what else may well be true, and how many of the explanations met are kept. */
   plausible: 100,
+  explanations: 20,
   /** Times a thing is played out. */
   draws: 4_000,
   cascades: 400,
   /** Places where a tree may cut a variable, and how much of what it finds it believes at once. */
   cuts: 15,
+  /** Pairs of variables weighed at once, those there is most evidence for. */
+  pairs: 32,
   step: 0.2,
+  /** Evidence so slight that looking further is not worth it. */
+  gain: 0.01,
   /** The latest part of what happened on which formulas compete, and one in how many posts tells a formula when to stop. */
   latest: 0.25,
   held: 5,

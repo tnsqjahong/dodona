@@ -21,26 +21,22 @@ export function mapOf(facts: Facts, count: number): Map2D {
     .sort((a, b) => (steps.get(a) ?? Infinity) - (steps.get(b) ?? Infinity) || did[b]! - did[a]! || a - b).slice(0, count);
   const place = new Map(chosen.map((person, i) => [person, i]));
   const times = new Map<string, { a: number; b: number; times: number }>();
-  // How often each reacts and is reacted to at all, to say what chance alone would tie.
+  // How often each does something about others and others about them at all, to say what chance alone would tie.
   const [gave, got] = [facts.people.map(() => 0), facts.people.map(() => 0)];
   let all = 0;
-  for (const { person, reactors } of facts.posts) {
-    for (const reactor of reactors.keys()) {
-      got[person]! += 1;
-      gave[reactor]! += 1;
-      all += 1;
-    }
-    const to = place.get(person);
-    if (to === undefined) continue;
-    for (const reactor of reactors.keys()) {
-      const from = place.get(reactor);
-      if (from === undefined) continue;
-      const [a, b] = from < to ? [from, to] : [to, from];
-      const tie = times.get(`${a} ${b}`);
-      if (tie) tie.times += 1;
-      else times.set(`${a} ${b}`, { a, b, times: 1 });
-    }
-  }
+  const pass = (from: number, to: number) => {
+    gave[from]! += 1;
+    got[to]! += 1;
+    all += 1;
+    const [one, other] = [place.get(from), place.get(to)];
+    if (one === undefined || other === undefined) return;
+    const [a, b] = one < other ? [one, other] : [other, one];
+    const tie = times.get(`${a} ${b}`);
+    if (tie) tie.times += 1;
+    else times.set(`${a} ${b}`, { a, b, times: 1 });
+  };
+  for (const { person, reactors } of facts.posts) for (const reactor of reactors.keys()) pass(reactor, person);
+  for (const { from, to } of facts.bonds) pass(from, to);
   const ties = striking([...times.values()].map((tie) => {
     const [a, b] = [chosen[tie.a]!, chosen[tie.b]!];
     const byChance = (gave[a]! * got[b]! + gave[b]! * got[a]!) / all;

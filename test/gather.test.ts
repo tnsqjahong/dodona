@@ -22,7 +22,7 @@ test("the documented example reads back as who did what", async () => {
   const facts = build(knowable(gather([parseBatch(guide.split("```json\n")[1]!.split("```")[0]!)]), Date.parse(day1)));
   const name = (person: number) => facts.people[person]!.accounts.map((i) => facts.accounts[i]!.handle).sort();
   const menu = facts.posts.find(({ text }) => text === "새 메뉴가 나왔습니다")!;
-  assert.deepEqual([...menu.reactors.keys()].map(name).sort(), [["joon"], ["mina", "mina.kr"]]);
+  assert.deepEqual([...menu.reactors].map(([person, { kinds }]) => [name(person), [...kinds.keys()]]).sort(), [[["joon"], ["like"]], [["mina", "mina.kr"], ["reply"]], [["u_102"], ["purchase"]]]);
   assert.deepEqual(menu.numbers.get("views"), [{ at: Date.parse(day1), value: 1200 }]);
 });
 

@@ -4,13 +4,13 @@ import type { Facts, Post } from "./facts.ts";
 import { asker } from "./later.ts";
 import { followersAt } from "./people.ts";
 import type { Followers } from "./passing.ts";
-import { beyond, countTail, striking } from "./solve.ts";
+import { above, countTail, striking } from "./solve.ts";
 import { outlook, rangeOf, type Change, type Mover, type Range, type World } from "./world.ts";
 
 const HOUR = 3_600_000;
 const companyOf = ({ accounts }: Facts) => new Set(accounts.filter(({ company }) => company).map(({ person }) => person));
 
-/** Person -> when something first passed between them and the company: either reacted to the other, or they used a product. */
+/** Person -> when something first passed between them and the company: either did something about the other or their posts, or they used a product. */
 export function firstMet(facts: Facts): Map<number, number> {
   const company = companyOf(facts);
   const met = new Map<number, number>();
@@ -20,6 +20,10 @@ export function firstMet(facts: Facts): Map<number, number> {
       if (company.has(post.person)) meet(reactor, at ?? seenAt);
       else if (company.has(reactor)) meet(post.person, at ?? seenAt);
     }
+  }
+  for (const { from, to, at, seenAt } of facts.bonds) {
+    if (company.has(to)) meet(from, at ?? seenAt);
+    else if (company.has(from)) meet(to, at ?? seenAt);
   }
   facts.people.forEach(({ did }, person) => did.forEach(({ at, seenAt }) => meet(person, at ?? seenAt)));
   return met;
@@ -48,8 +52,8 @@ export function newsSince(before: World, facts: Facts): News {
     if (post.postedAt === null) continue;
     const asked = ask(post as Post & { postedAt: number });
     if (!asked) continue;
-    for (const { metric, mean, spreads, actual } of asked.numbers) {
-      numbers.push({ post: post.id, metric, foretold: rangeOf(mean, spreads), actual: Math.expm1(actual), luck: beyond(spreads, actual - mean) });
+    for (const { metric, guess, actual } of asked.numbers) {
+      numbers.push({ post: post.id, metric, foretold: rangeOf(guess), actual: Math.expm1(actual), luck: above(guess, actual) });
     }
     // Where nobody was seen reacting, it is not known that nobody did.
     if (!asked.likely?.length || post.reactors.size === 0) continue;

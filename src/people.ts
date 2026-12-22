@@ -1,266 +1,78 @@
-// Who reacts. The world keeps nothing of a person but counts of what they did.
-// How those counts are read is not set by hand anywhere: how much must be seen
-// of someone before they count as themselves rather than as people in general,
-// how fast what was seen grows old, how strongly others bring them along, how
-// much each trace weighs, and by which formula they come together. Each is
-// whatever makes what happened likeliest. Every count is taken just before the
-// moment it is asked about, so that what is fitted is always how well the past
-// foretold what came next; with every new thing seen all of it is weighed again.
-import { lastBefore, saidBy, thereAt, type Facts, type Post, type Said } from "./facts.ts";
-import type { Feature, Given } from "./features.ts";
-import { choose, type Fitted, type Formula } from "./formulas.ts";
+// Who comes. The world keeps nothing of a person but counts of what they did
+// (`memory.ts`). How those counts are read is not set by hand anywhere: how much
+// must be seen of someone before they count as themselves rather than as people
+// in general, how fast what was seen grows old, how strongly others bring them
+// along, how much each trace weighs, and by which formula they come together.
+// Each is whatever makes what happened likeliest. Every count is taken just
+// before the moment it is asked about, so that what is fitted is always how well
+// the past foretold what came next; with every new thing seen all of it is
+// weighed again. What they do once they come is `doing.ts`.
+import { effectsOf, fitDoing, held, readActs, ACTS, type Came, type Doing } from "./doing.ts";
+import { lastBefore, saidBy, thereAt, type Facts, type Post } from "./facts.ts";
+import type { Feature } from "./features.ts";
 import { FINE } from "./fine.ts";
-import { cameAlong, fitFollow, passOn, type Followers } from "./passing.ts";
-import type { Traits } from "./raw.ts";
-import { byLuck, descend, dot, fitLogistic, fitWeighed, logistic, mean, random, SURE } from "./solve.ts";
-import { TEXT_SIZE, textVector } from "./text.ts";
-
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-const WEEK = 7 * DAY;
+import { consult, together, type Fitted, type Formula, type Voice } from "./formulas.ts";
+import { appear, bind, counter, DAY, emptyMemory, encounter, nothing, react, use, worth, type Acts, type Counts, type Encounter, type Kinds, type Lasting, type Memory } from "./memory.ts";
+import { cameAlong, fitBrings, passOn, type Followers } from "./passing.ts";
+import { belief, CHANCE, descend, dot, fitPlain, fitWeighed, logistic, mean, random } from "./solve.ts";
 
 /** What sets one person apart from another before the same post, whatever the data. */
 const TRACES = ["often", "tie", "answered", "liking", "hour", "weekday", "lately", "there"] as const;
-/** What is the same for everyone: whether the post answers another, and how long its author had been silent. */
-const OF_POST = ["answer", "gap"] as const;
+/** What is the same for everyone: how much this author's posts draw, whether the post answers another, and how long its author had been silent. */
+const OF_POST = ["drawn", "answer", "gap"] as const;
 type Base = (typeof TRACES)[number] | (typeof OF_POST)[number];
 const BASE: Base[] = [...TRACES, ...OF_POST];
 const BASE_SIZE = 1 + BASE.length;
+const OFTEN = 1 + BASE.indexOf("often");
 
 /** How counts are read. */
-export type Shape = {
-  /** How much must be seen of someone before it counts as much as what is usual: reactions at all, to one author, to words, at hours, to looks. */
-  pace: number; tie: number; taste: number; rhythm: number; looks: number;
-  /** Days after which something seen counts half, or Infinity if it never grows old: for what someone does and with whom, and for what they like. */
-  habit: number; liking: number;
-  /** How the pull of someone who came grows with how often one reacts to them: 0 not at all, 1 in step. */
+export type Shape = Lasting & {
+  /** How much must be seen of someone before it counts as much as what is usual: that they do anything at all, about one author, about words, at hours, about looks; of an author, what their posts draw; and of anyone, what kind of thing they do. */
+  pace: number; tie: number; taste: number; rhythm: number; looks: number; drawn: number; kind: number;
+  /** How the pull of someone who came grows with how much one does about their posts: 0 not at all, 1 in step. */
   reach: number;
 };
-type Lasting = Pick<Shape, "habit" | "liking">;
-const FIRM = ["pace", "tie", "taste", "rhythm", "looks"] as const;
-
-type Turn = [number, number];
-type Self = {
-  /** `since`: how many posts had been there when they were first seen. */
-  channels: Map<string, { since: number; reacted: number }>;
-  /** Author -> how often this person reacted to them. */
-  ties: Map<number, number>;
-  taste: Float64Array;
-  tasted: number;
-  /** What the posts they reacted to looked like: "format: video" and the like -> how often. */
-  looks: Map<string, number>;
-  done: number;
-  /** Where in the day and in the week they were active, added up as directions. */
-  day: Turn;
-  week: Turn;
-  active: number;
-  last: number;
-};
-
-/** What everyone did up to a moment, kept as counts. Something newer counts for more by as much as something older has faded. */
-export type Memory = {
-  selves: Map<number, Self>;
-  /** Channel -> posts whose reactors were seen, and reactions among them. */
-  channels: Map<string, { posts: number; reactions: number; people: Set<number> }>;
-  /** Author -> their posts whose reactors were seen. */
-  authors: Map<number, number>;
-  /** All that was posted, and all that was reacted to. */
-  posted: { words: Float64Array; texts: number; looks: Map<string, number>; count: number };
-  loved: { words: Float64Array; texts: number; looks: Map<string, number>; count: number };
-  day: Turn;
-  week: Turn;
-  active: number;
-  /** Days after which something seen counts half. */
-  lasting: Lasting;
-  from: number;
-  /** How far this was seen. What came after was not seen, so it is taken neither for silence nor for time that fades. */
-  until: number;
-};
+const FIRM = ["pace", "tie", "taste", "rhythm", "looks", "drawn"] as const;
 
 export type People = {
   memory: Memory;
   shape: Shape;
-  /** The names of all that is read of someone before a post, `x[0]` left out. */
+  /** The names of all that is counted, and of all that is read of someone before a post, `x[0]` left out. */
+  kinds: Kinds;
   names: string[];
   /** What the data tells besides, and what each usually is. */
   features: Feature[];
   middles: number[];
-  /** The kinds of looks posts have, by name. */
-  looks: string[];
+  /** What `x` usually is, where an ordinary person meets an ordinary post. */
+  usual: Float32Array;
   /** The usual silence of an author before a post, on the log scale. */
   usualGap: number;
-  /** The formula that won, how far off each was on what came last, and what the winner learned from all. */
-  formula: string;
-  tried: { name: string; off: number }[];
-  weights: unknown;
+  /** What each formula learned and how much of a say it has, and what they say together. */
+  said: Voice[];
   odds: Fitted;
-  /** How many times likelier someone comes who has as much more of a trace as people usually differ by. */
   effects: number[];
-  /** Post -> its lift, going by what was known when it appeared. */
-  lifts: Map<number, number>;
+  /** What they do once they come, for each kind of thing. */
+  doing: Doing[];
+  /** How strongly each kind of thing done, and each kind of bond, brings others along; null while it was never seen who came first. */
+  brings: Float64Array | null;
+  /** Post -> who it moved, going by what was known when it appeared (`crowdOf`). */
+  crowds: Map<number, Float64Array>;
   /** Whether anyone known was seen at a post and then at an answer to it. */
   answers: boolean;
-  /** How strongly those who come bring along those who react to them; null while it was never seen who came first. */
-  follow: number | null;
 };
 
-/** A post, or a draft, as people meet it. */
-export type Encounter = {
-  person: number; channel: string; at: number;
-  /** Its text as numbers. */
-  words: Float64Array | null;
-  /** What it looks like: its format and whatever else was said of it in a word, as [name, word]. */
-  looks: [string, string][];
-  /** For an answer, the people already at the post it answers. */
-  there: ReadonlySet<number> | null;
-  /** How long its author had been silent, on the log scale. */
-  gap: number | null;
-  given: Omit<Given, "person">;
-};
-export function encounter({ person, account, channel, at, text, format, traits, there, last }: {
-  person: number; account: number; channel: string; at: number; text: string | null; format: string | null; traits: Traits;
-  there: ReadonlySet<number> | null; last: Said | null;
-}): Encounter {
-  return {
-    person, channel, at, there, words: text === null ? null : textVector(text), gap: last && Math.log1p((at - last.at) / HOUR),
-    looks: Object.entries({ ...traits, ...(format !== null && { format }) }).filter((each): each is [string, string] => typeof each[1] === "string"),
-    given: { at, channel, account, format, traits },
-  };
-}
-
-const heap = () => ({ words: new Float64Array(TEXT_SIZE), texts: 0, looks: new Map<string, number>(), count: 0 });
-const emptyMemory = (lasting: Lasting, from: number): Memory => ({
-  selves: new Map(), channels: new Map(), authors: new Map(), posted: heap(), loved: heap(), day: [0, 0], week: [0, 0], active: 0,
-  lasting, from, until: Infinity,
-});
-
-const turn = (at: number, round: number): Turn => {
-  const angle = (2 * Math.PI * (at % round)) / round;
-  return [Math.cos(angle), Math.sin(angle)];
-};
-/** How much something at this time counts, against something at the very start. */
-const worth = ({ lasting, from, until }: Memory, at: number, what: keyof Lasting) => 2 ** ((Math.min(at, until) - from) / DAY / lasting[what]);
-const more = <K>(map: Map<K, number>, key: K, by: number) => map.set(key, (map.get(key) ?? 0) + by);
-
-function arrive(memory: Memory, person: number, channel: string, at: number | null, by: number) {
-  let me = memory.selves.get(person);
-  if (!me) {
-    me = {
-      channels: new Map(), ties: new Map(), taste: new Float64Array(TEXT_SIZE), tasted: 0, looks: new Map(), done: 0,
-      day: [0, 0], week: [0, 0], active: 0, last: 0,
-    };
-    memory.selves.set(person, me);
-  }
-  if (!memory.channels.has(channel)) memory.channels.set(channel, { posts: 0, reactions: 0, people: new Set() });
-  const here = memory.channels.get(channel)!;
-  if (!me.channels.has(channel)) {
-    me.channels.set(channel, { since: here.posts, reacted: 0 });
-    here.people.add(person);
-  }
-  if (at !== null) {
-    const [day, week] = [turn(at, DAY), turn(at, WEEK)];
-    for (const who of [me, memory]) {
-      for (const i of [0, 1] as const) {
-        who.day[i] += by * day[i];
-        who.week[i] += by * week[i];
-      }
-      who.active += by;
-    }
-    me.last = Math.max(me.last, at);
-  }
-  return me;
-}
-
-function pile(on: Memory["posted"], post: Encounter, by: number) {
-  if (post.words) {
-    post.words.forEach((value, i) => (on.words[i]! += by * value));
-    on.texts += by;
-  }
-  for (const look of post.looks) more(on.looks, look.join(": "), by);
-  on.count += by;
-}
-
-/** A post appears. `watched` says whether those reacting to it were seen. */
-export function appear(memory: Memory, post: Encounter, watched: boolean) {
-  const by = worth(memory, post.at, "habit");
-  pile(memory.posted, post, worth(memory, post.at, "liking"));
-  arrive(memory, post.person, post.channel, post.at, by);
-  if (watched) {
-    memory.channels.get(post.channel)!.posts += by;
-    more(memory.authors, post.person, by);
-  }
-}
-
-/** Someone reacts, `seen` being when that was noticed at the latest. `at` is null when the hour was not seen. `share` is 1 for what happened, less for what is only likely. */
-export function react(memory: Memory, person: number, post: Encounter, at: number | null, seen: number, share: number) {
-  const by = share * worth(memory, seen, "habit");
-  const liked = share * worth(memory, seen, "liking");
-  const me = arrive(memory, person, post.channel, at, by);
-  me.last += share * Math.max(0, (at ?? post.at) - me.last);
-  me.channels.get(post.channel)!.reacted += by;
-  more(me.ties, post.person, by);
-  memory.channels.get(post.channel)!.reactions += by;
-  pile(memory.loved, post, liked);
-  if (post.words) {
-    post.words.forEach((value, i) => (me.taste[i]! += liked * value));
-    me.tasted += liked;
-  }
-  for (const look of post.looks) more(me.looks, look.join(": "), liked);
-  me.done += liked;
-}
-
-/** What there is to go by for one person before one post: counts, not yet read. */
-type Counts = {
-  reacted: number; chances: number; usual: number;
-  toAuthor: number; byAuthor: number; back: number;
-  words: { own: number; seen: number; crowd: number; usual: number } | null;
-  day: number; week: number; active: number; crowdDay: number; crowdWeek: number;
-  looks: Map<string, { own: number; seen: number; crowd: number; usual: number }>;
-  silent: number; there: number; answer: number; gap: number | null;
-};
-
-/** Counts everyone before one post; what is the same for all of them is counted once. */
-function counter(memory: Memory, post: Encounter): (person: number) => Counts {
-  const now = worth(memory, post.at, "habit");
-  const liked = worth(memory, post.at, "liking");
-  const here = memory.channels.get(post.channel)!;
-  const [posts, reactions] = [here.posts / now, here.reactions / now];
-  const usual = (reactions + 1) / ((posts + 1) * Math.max(here.people.size, 1));
-  const [day, week] = [turn(post.at, DAY), turn(post.at, WEEK)];
-  const { posted, loved, active } = memory;
-  const near = (words: Float64Array, { words: sum, texts }: Memory["posted"]) => (texts > 0 ? dot(words, sum) / texts : 0);
-  const air = post.words && { crowd: near(post.words, loved), usual: near(post.words, posted) };
-  // Its share of what is posted, and of what is reacted to; nothing can be said of a look never seen before.
-  const looks = post.looks.flatMap(([name, word]) => {
-    const look = `${name}: ${word}`;
-    const shown = (posted.looks.get(look) ?? 0) / posted.count;
-    return shown > 0 ? [{ name, look, usual: shown, crowd: ((loved.looks.get(look) ?? 0) / liked + shown) / (loved.count / liked + 1) }] : [];
-  });
-  const byAuthor = (memory.authors.get(post.person) ?? 0) / now;
-  const author = memory.selves.get(post.person);
-  const [crowdDay, crowdWeek] = active > 0 ? [dot(day, memory.day) / active, dot(week, memory.week) / active] : [0, 0];
-  return (person) => {
-    const me = memory.selves.get(person)!;
-    const mine = me.channels.get(post.channel);
-    return {
-      reacted: (mine?.reacted ?? 0) / now, chances: mine ? (here.posts - mine.since) / now : 0, usual,
-      toAuthor: (me.ties.get(post.person) ?? 0) / now, byAuthor, back: (author?.ties.get(person) ?? 0) / now,
-      words: air && { own: dot(post.words!, me.taste) / liked, seen: me.tasted / liked, ...air },
-      day: dot(day, me.day) / now, week: dot(week, me.week) / now, active: me.active / now, crowdDay, crowdWeek,
-      looks: new Map(looks.map(({ name, look, ...shares }) => [name, { own: (me.looks.get(look) ?? 0) / liked, seen: me.done / liked, ...shares }])),
-      silent: Math.max(Math.min(post.at, memory.until) - me.last, 0) / DAY,
-      there: post.there?.has(person) ? 1 : 0, answer: post.there ? 1 : 0, gap: post.gap,
-    };
-  };
-}
-
-/** A share seen of someone, held to what is usual as firmly as `firm` sightings of it. */
-const held = (own: number, seen: number, usual: number, firm: number) => (own + firm * usual) / (seen + firm);
-/** How often: so many times out of so many chances, held to what is usual as firmly as `firm` times. */
 const rate = (times: number, chances: number, usual: number, firm: number) => (times + firm) / (chances + firm / usual);
+const total = (list: number[]) => list.reduce((sum, value) => sum + value, 0);
 
-/** Reads the counts into `x`: first 1, then the traces every world has, then how much someone likes each kind of look. */
-function read(counts: Counts, shape: Shape, usualGap: number, looks: string[], size = BASE_SIZE + looks.length): Float32Array {
+/** The names of what `read` reads, in order, without what `features` add. */
+const namesOf = ({ looks, bonds, did }: Kinds) => [
+  ...BASE, ...looks.map((name) => `likes ${name}`), ...bonds.flatMap((kind) => [`bond: ${kind}`, `bond: ${kind}, lately`]), ...bonds.flatMap((kind) => [`bond back: ${kind}`, `bond back: ${kind}, lately`]), ...did.map((kind) => `did: ${kind}`),
+];
+/** Where in `x` begins what also may say what someone does: whom they follow, what they bought, and all that is told besides. */
+const restFrom = ({ looks }: Kinds) => BASE_SIZE + looks.length;
+
+/** Reads the counts into `x`: first 1, then the traces every world has, then likes, bonds and what they did; anything beyond is left empty. */
+function read(counts: Counts, shape: Shape, usualGap: number, size: number): Float32Array {
   const { words } = counts;
   const pace = rate(counts.reacted, counts.chances, counts.usual, shape.pace);
   const traces: Record<Base, number> = {
@@ -272,44 +84,51 @@ function read(counts: Counts, shape: Shape, usualGap: number, looks: string[], s
     weekday: held(counts.week, counts.active, counts.crowdWeek, shape.rhythm),
     lately: -Math.log1p(counts.silent),
     there: counts.there,
+    drawn: Math.log(rate(counts.drew, counts.byAuthor, counts.perPost, shape.drawn) / counts.perPost),
     answer: counts.answer,
     gap: counts.gap === null ? 0 : counts.gap - usualGap,
   };
   const x = new Float32Array(size);
   x[0] = 1;
-  for (let i = 0; i < BASE.length; i++) x[i + 1] = traces[BASE[i]!];
-  looks.forEach((name, i) => {
-    const look = counts.looks.get(name);
-    if (look) x[BASE_SIZE + i] = Math.log(held(look.own, look.seen, look.crowd, shape.looks) / look.usual);
-  });
+  let i = 1;
+  for (const name of BASE) x[i++] = traces[name];
+  for (const look of counts.looks) x[i++] = look ? Math.log(held(look.own, look.seen, look.crowd, shape.looks) / look.usual) : 0;
+  for (const bond of [...counts.to, ...counts.from]) {
+    x[i++] = bond ? Math.log1p(bond.times) : 0;
+    x[i++] = bond ? -Math.log1p(bond.days) : 0;
+  }
+  for (const times of counts.did) x[i++] = Math.log1p(times);
   return x;
 }
 
-/** A moment on a channel, without any post in it. */
-const nothing = (channel: string, at: number) => encounter({ person: -1, account: -1, channel, at, text: null, format: null, traits: {}, there: null, last: null });
-
-/** How many times as often as usual someone reacts on a channel. */
-export function paceAgainstUsual({ memory, shape }: People, person: number, channel: string): number {
-  const { reacted, chances, usual } = counter(memory, nothing(channel, memory.until))(person);
+/** How many times as often as usual someone does anything about posts on a channel. */
+export function paceAgainstUsual({ memory, shape, kinds }: People, person: number, channel: string): number {
+  const { reacted, chances, usual } = counter(memory, nothing(channel, memory.until), kinds).counts(person);
   return rate(reacted, chances, usual, shape.pace) / usual;
 }
 
-/** How much someone's coming pulls at a person who reacted to them so many times out of so many. */
+/** How much someone's coming pulls at a person who did something about so many of their posts out of so many. */
 const pullOf = (times: number, chances: number, pace: number, { tie, reach }: Shape) => Math.min(1, rate(times, chances, pace, tie)) ** reach;
 
-/** Who would come along with whom on a channel at a time. */
-export function followersAt({ memory, shape, follow }: People, channel: string, at: number): Followers {
+/** Who may come along with whom on a channel at a time. */
+export function followersAt({ memory, shape, kinds, brings }: People, channel: string, at: number): Followers {
   const followers: Followers = new Map();
-  if (!follow) return followers;
+  if (!brings?.some((strength) => strength > 0)) return followers;
   const now = worth(memory, at, "habit");
-  const count = counter(memory, nothing(channel, at));
+  const { counts } = counter(memory, nothing(channel, at), kinds);
+  const bonds = brings.slice(kinds.doing.length);
   for (const person of memory.channels.get(channel)?.people ?? []) {
-    const { reacted, chances, usual } = count(person);
+    const { reacted, chances, usual } = counts(person);
     const pace = rate(reacted, chances, usual, shape.pace);
-    for (const [other, times] of memory.selves.get(person)!.ties) {
-      const along = 1 - Math.exp(-follow * pullOf(times / now, (memory.authors.get(other) ?? 0) / now, pace, shape));
+    const me = memory.selves.get(person)!;
+    const mine = new Map<number, { person: number; tie: number; bond: number }>();
+    for (const [other, { all }] of me.ties) mine.set(other, { person, tie: pullOf(all / now, (memory.authors.get(other)?.posts ?? 0) / now, pace, shape), bond: 0 });
+    kinds.bonds.forEach((kind, i) => {
+      if (bonds[i]! > 0) for (const other of me.bonds.get(kind)?.keys() ?? []) mine.set(other, { person, tie: 0, ...mine.get(other), bond: (mine.get(other)?.bond ?? 0) + bonds[i]! });
+    });
+    for (const [other, how] of mine) {
       if (!followers.has(other)) followers.set(other, []);
-      followers.get(other)!.push({ person, along });
+      followers.get(other)!.push(how);
     }
   }
   return followers;
@@ -322,11 +141,15 @@ function whoCameFirst({ reactors }: Post): Map<number, number> | null {
 }
 
 /**
- * One person before one post, and whether they came. `before`: those they react
- * to who had come by then, or at all if they never came. `told`: what the data
- * tells besides, null where it does not.
+ * One person before one post, and whether they came. `before`: those they have to
+ * do with who had come by then, or at all if they never came: how often they do
+ * something about their posts, what those had done by then, and by which bonds
+ * they are tied. `told`: what the data tells besides, null where it does not.
  */
-type Row = { at: number; of: readonly [post: number, person: number]; counts: Counts; told: (number | null)[]; before: { times: number; chances: number }[]; hit: number; weight: number };
+type Row = {
+  at: number; of: readonly [post: number, person: number]; counts: Counts; acts: Acts; told: (number | null)[];
+  before: { times: number; chances: number; did: number[]; bonds: number[] }[]; y: number; weight: number;
+};
 
 /** All that happened, in the order it did. It is lived through several times over, and only worked out once. */
 type Past = { facts: Facts; from: number; events: { at: number; happen: (memory: Memory, ask: (index: number, met: Encounter) => void) => void }[] };
@@ -344,11 +167,21 @@ function pastOf(facts: Facts): Past {
       ask(index, met);
       appear(memory, met, post.reactors.size > 0);
     } });
-    for (const [person, { kinds, at, seenAt }] of post.reactors) {
-      // A reply or a quote is itself a post, which already says when they were there.
-      const active = kinds.has("reply") || kinds.has("quote") ? null : at;
-      const seen = Math.max(at ?? seenAt, met.at);
-      events.push({ at: seen, happen: (memory) => react(memory, person, met, active, seen, 1) });
+    for (const [person, { kinds }] of post.reactors) {
+      // In the order they did it: whatever they did later was not known before.
+      const when = Map.groupBy(kinds, ([, { at, seenAt }]) => Math.max(at ?? seenAt, met.at));
+      [...when].sort(([a], [b]) => a - b).forEach(([seen, done], i) => {
+        // A reply or a quote is itself a post, which already says when they were there.
+        const at = done.find(([kind, { at }]) => kind !== "reply" && kind !== "quote" && at !== null)?.[1].at ?? null;
+        events.push({ at: seen, happen: (memory) => react(memory, person, met, { at, seen, share: 1, kinds: done.map(([kind]) => [kind, 1] as const), again: i > 0 }) });
+      });
+    }
+  });
+  for (const { from, to, kind, channel, at, seenAt } of facts.bonds) events.push({ at: at ?? seenAt, happen: (memory) => bind(memory, from, to, kind, channel, at, at ?? seenAt) });
+  facts.people.forEach(({ did }, person) => {
+    // What was bought by way of a post is already told with the post, and told again only as having been bought.
+    for (const { kind, via, account, at, seenAt } of did) {
+      events.push({ at: at ?? seenAt, happen: (memory) => use(memory, person, kind, facts.accounts[account]!.channel, via === null ? at : null, at ?? seenAt) });
     }
   });
   events.sort((a, b) => a.at - b.at);
@@ -362,34 +195,41 @@ function pastOf(facts: Facts): Past {
  * stand in for all. `hear` is told of each post's people in the order they
  * happened.
  */
-function relive({ facts, from, events }: Past, features: Feature[], lasting: Lasting, wanted: (index: number) => [came: number, not: number], hear: (index: number, rows: Row[]) => void): Memory {
+function relive({ facts, from, events }: Past, features: Feature[], kinds: Kinds, lasting: Lasting, wanted: (index: number) => [came: number, not: number], hear: (index: number, rows: Row[]) => void): Memory {
   const memory = emptyMemory(lasting, from);
   const next = random(1);
+  const [doing, bonds] = [new Map(kinds.doing.map((kind, i) => [kind, i])), kinds.bonds];
   const ask = (index: number, met: Encounter) => {
     const post = facts.posts[index]!;
     const [came, not] = wanted(index);
     const crowd = memory.channels.get(post.channel)?.people;
     if (!crowd || came + not === 0) return;
     const order = whoCameFirst(post);
-    const count = counter(memory, met);
+    const { counts, acts } = counter(memory, met, kinds);
     const now = worth(memory, met.at, "habit");
     const here: Row[] = [];
-    const add = (person: number, hit: number, weight: number) => {
+    const add = (person: number, y: number, weight: number) => {
       const mine = order?.get(person) ?? Infinity;
+      const me = memory.selves.get(person)!;
       const before: Row["before"] = [];
       if (order) {
-        for (const [other, times] of memory.selves.get(person)!.ties) {
-          if (other !== post.person && (order.get(other) ?? Infinity) < mine) before.push({ times: times / now, chances: (memory.authors.get(other) ?? 0) / now });
+        for (const other of new Set([...me.ties.keys(), ...bonds.flatMap((kind) => [...(me.bonds.get(kind)?.keys() ?? [])])])) {
+          if (other === post.person || !((order.get(other) ?? Infinity) < mine)) continue;
+          before.push({
+            times: (me.ties.get(other)?.all ?? 0) / now, chances: (memory.authors.get(other)?.posts ?? 0) / now,
+            did: [...post.reactors.get(other)!.kinds].flatMap(([kind, { at, seenAt }]) => ((at ?? seenAt) < mine ? [doing.get(kind)!] : [])),
+            bonds: bonds.flatMap((kind, i) => (me.bonds.get(kind)?.has(other) ? [i] : [])),
+          });
         }
       }
-      here.push({ at: met.at, of: [index, person], counts: count(person), told: features.map(({ read }) => read({ ...met.given, person })), hit, weight, before });
+      here.push({ at: met.at, of: [index, person], counts: counts(person), acts: acts(person), told: features.map(({ read }) => read({ ...met.given, person })), y, weight, before });
     };
-    const some = (people: number[], most: number, hit: number) => {
+    const some = (people: number[], most: number, y: number) => {
       const sample = Math.min(people.length, most);
       for (let i = 0; i < sample; i++) {
         const pick = sample === people.length ? i : i + Math.floor(next() * (people.length - i));
         [people[i], people[pick]] = [people[pick]!, people[i]!];
-        add(people[i]!, hit, people.length / sample);
+        add(people[i]!, y, people.length / sample);
       }
     };
     some([...post.reactors.keys()].filter((person) => crowd.has(person)), came, 1);
@@ -402,23 +242,20 @@ function relive({ facts, from, events }: Past, features: Feature[], lasting: Las
 }
 
 /** So many who came, and three times as many who did not, each standing for those passed over, in the order they happened. */
-function thin(rows: Row[], enough: number): Row[] {
-  const take = (hit: number, most: number) => {
-    const all = rows.filter((row) => row.hit === hit);
+function thin<R extends Pick<Row, "at" | "y" | "weight">>(rows: R[], enough: number): R[] {
+  const take = (y: number, most: number) => {
+    const all = rows.filter((row) => row.y === y);
     const step = Math.max(1, all.length / most);
     return Array.from({ length: Math.min(all.length, most) }, (_, i) => all[Math.floor(i * step)]!).map((row) => ({ ...row, weight: row.weight * step }));
   };
   return [...take(1, enough), ...take(0, 3 * enough)].sort((a, b) => a.at - b.at);
 }
-const total = (list: number[]) => list.reduce((sum, value) => sum + value, 0);
-/** How far off a chance is from what happened. */
-const offBy = (hit: number, p: number) => -Math.log(Math.max(hit ? p : 1 - p, 1e-12));
 
-/** Null until some post was seen with people reacting to it who were already known. */
+/** Null until some post was seen with people doing something about it who were already known. */
 export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]): People | null {
   // To find out how to read the past, some of it is asked about over and over; at the end much more of it, once.
   const past = pastOf(facts);
-  // Where nobody was seen reacting, it is not known that nobody did.
+  // Where nobody was seen doing anything, it is not known that nobody did.
   const telling = facts.posts.flatMap(({ reactors, postedAt }, index) => (reactors.size > 0 && postedAt !== null ? [index] : []));
   const reactions = total(telling.map((index) => facts.posts[index]!.reactors.size));
   /** Posts evenly spread over time with about so many who came, and three times as many who did not. */
@@ -428,209 +265,297 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
     const not = Math.ceil((4 * enough) / Math.max(posts.size, 1));
     return (index: number): [number, number] => (posts.has(index) ? [Infinity, not] : [0, 0]);
   };
-  const looks = [...new Set(facts.posts.flatMap(({ format, traits }) => [
-    ...(format === null ? [] : ["format"]), ...Object.entries(traits).flatMap(([name, value]) => (typeof value === "string" ? [name] : [])),
-  ]))].sort();
+  const all = (names: Iterable<string>) => [...new Set(names)].sort();
+  const kinds: Kinds = {
+    looks: all(facts.posts.flatMap(({ format, traits }) => [
+      ...(format === null ? [] : ["format"]), ...Object.entries(traits).flatMap(([name, value]) => (typeof value === "string" ? [name] : [])),
+    ])),
+    doing: all(facts.posts.flatMap(({ reactors }) => [...reactors.values()].flatMap(({ kinds }) => [...kinds.keys()]))),
+    bonds: all(facts.bonds.map(({ kind }) => kind)),
+    did: all(facts.people.flatMap(({ did }) => did.map(({ kind }) => kind))),
+  };
 
-  let shape: Shape = { pace: 1, tie: 1, taste: 1, rhythm: 1, looks: 1, habit: Infinity, liking: Infinity, reach: 1 };
+  let shape: Shape = { pace: 1, tie: 1, taste: 1, rhythm: 1, looks: 1, drawn: 1, kind: 1, habit: Infinity, liking: Infinity, reach: 1 };
   const live = (lasting: Lasting) => {
     const rows: Row[] = [];
-    relive(past, features, lasting, about(FINE.search), (_, here) => rows.push(...here));
+    relive(past, features, kinds, lasting, about(FINE.search), (_, here) => rows.push(...here));
     return thin(rows, FINE.search);
   };
   let rows = live(shape);
-  if (!rows.some(({ hit }) => hit)) return null;
+  if (!rows.some(({ y }) => y)) return null;
   const usualGap = mean(rows.flatMap(({ counts }) => counts.gap ?? []));
-  const names = [...BASE, ...looks.map((name) => `likes ${name}`), ...features.map(({ name }) => name)];
-  const OFTEN = 1 + BASE.indexOf("often");
-  // How often someone reacts carries over about one for one, unless the data says otherwise.
+  const counted = 1 + namesOf(kinds).length;
+  const names = [...namesOf(kinds), ...features.map(({ name }) => name)];
+  // How often someone does anything carries over about one for one, unless the data says otherwise.
   const prior = [0, ...names].map((_, i) => (i === OFTEN ? 1 : 0));
 
   // --- how to read the counts
   let near: Float64Array | undefined;
-  const plain = prior.slice(0, BASE_SIZE + looks.length);
+  const plain = prior.slice(0, counted);
   const shaped = (firm: number[]): Shape => ({ ...shape, ...Object.fromEntries(FIRM.map((name, i) => [name, Math.exp(firm[i]!)])) });
   /** How far off each case is, read this way with the weights that suit it best. */
   const missed = (rows: Row[], firm: number[]): number[] => {
     const way = shaped(firm);
-    const tried = rows.map(({ counts, hit, weight }) => ({ x: read(counts, way, usualGap, looks), hit, weight }));
-    const best = (near = fitLogistic(tried, plain, near));
-    return tried.map(({ x, hit, weight }) => weight * offBy(hit, logistic(dot(best, x))));
+    const tried = rows.map(({ counts, y, weight }) => ({ x: read(counts, way, usualGap, counted), y, weight }));
+    const best = (near = fitPlain(tried, plain, CHANCE, near));
+    return tried.map(({ x, y, weight }) => weight * CHANCE.cost(dot(best, x), y));
   };
   const costOf = (rows: Row[]) => (firm: number[]) => (Math.max(...firm.map(Math.abs)) > 9 ? Infinity : total(missed(rows, firm)));
   const firmOf = () => FIRM.map((name) => Math.log(shape[name]));
   // Each case may stand for several, but is evidence only once.
-  const stands = total(rows.map(({ hit, weight }) => hit * weight)) / total(rows.map(({ hit }) => hit));
+  const stands = total(rows.map(({ y, weight }) => y * weight)) / total(rows.map(({ y }) => y));
   const settle = () => (shape = shaped(descend(costOf(rows), firmOf(), 0.5 * stands, 0.5)));
   settle();
-  // How fast the past grows old: from never, by halves of all that was seen. That
-  // it does at all is only taken for true when it foretells better than luck would,
-  // as many ways as were tried.
-  const span = (facts.at - past.from) / DAY;
+  // How fast the past grows old: from never, by halves of all that was seen. Each
+  // is believed as far as it foretells better than the others, and so the past
+  // fades a little where there is a little evidence that it does.
+  const span = (past.events.at(-1)!.at - past.from) / DAY;
   for (const what of ["liking", "habit"] as const) {
-    const never = { shape, missed: missed(rows, firmOf()) };
-    const tries: { days: number; rows: Row[]; missed: number[]; cost: number }[] = [];
+    const tries = [{ days: Infinity, missed: missed(rows, firmOf()) }];
     // The same cases are asked about each time, so that two ways differ by nothing else; past its best it only gets worse.
     for (let days = span; days > 1 / 24; days /= 2) {
-      const tried = live({ ...never.shape, [what]: days });
-      const off = missed(tried, firmOf());
-      tries.push({ days, rows: tried, missed: off, cost: total(off) });
-      if (tries.length > 2 && tries.at(-1)!.cost > tries.at(-2)!.cost && tries.at(-2)!.cost > tries.at(-3)!.cost) break;
+      tries.push({ days, missed: missed(live({ ...shape, [what]: days }), firmOf()) });
+      const costs = tries.map((each) => total(each.missed));
+      if (costs.length > 3 && costs.at(-1)! > costs.at(-2)! && costs.at(-2)! > costs.at(-3)!) break;
     }
-    if (tries.length === 0) continue;
-    const best = tries.reduce((a, b) => (b.cost < a.cost ? b : a));
-    if (byLuck(never.missed, best.missed, rows.map(({ of }) => of[0])) * tries.length < 1 - SURE) {
-      [rows, shape] = [best.rows, { ...shape, [what]: best.days }];
-      settle();
-    }
+    const believed = belief(tries.map((each) => each.missed), rows.map(({ of }) => of[0]));
+    const fading = tries.reduce((sum, { days }, i) => sum + believed[i]! / days, 0);
+    if (fading === 0) continue;
+    shape = { ...shape, [what]: 1 / fading };
+    rows = live(shape);
+    settle();
   }
 
   // --- who comes alone, and who comes along with others
   const middles = features.map(({ word }, i) => (word ? 0 : mean(rows.flatMap(({ told }) => told[i] ?? []))));
-  type Read = Row & { x: Float32Array; pull: number };
-  const readAll = (rows: Row[]): Read[] => rows.map((row) => {
-    const x = read(row.counts, shape, usualGap, looks, prior.length);
-    row.told.forEach((value, i) => { if (value !== null) x[prior.length - features.length + i] = value - middles[i]!; });
-    return pulled({ ...row, x, pull: 0 });
-  });
-  const pulled = (row: Read): Read => ({
-    ...row, pull: total(row.before.map(({ times, chances }) => pullOf(times, chances, Math.exp(row.x[OFTEN]!), shape))),
-  });
+  const ways = kinds.doing.length + kinds.bonds.length;
+  /** A case once it is read: what it was read from is no longer needed, but for what someone who came did. */
+  type Read = Pick<Row, "at" | "of" | "y" | "weight" | "acts"> & { answer: number; tied: boolean; x: Float32Array; pulls: Float64Array };
+  const pullsOf = ({ before }: Row, x: Float32Array) => {
+    const pulls = new Float64Array(ways);
+    for (const { times, chances, did, bonds } of before) {
+      const pull = pullOf(times, chances, Math.exp(x[OFTEN]!), shape);
+      for (const kind of did) pulls[kind]! += pull;
+      for (const kind of bonds) pulls[kinds.doing.length + kind]! += 1;
+    }
+    return pulls;
+  };
+  const readOne = (row: Row): Read => {
+    const x = read(row.counts, shape, usualGap, prior.length);
+    row.told.forEach((value, i) => { if (value !== null) x[counted + i] = value - middles[i]!; });
+    const { at, of, y, weight, acts, counts, before } = row;
+    return { at, of, y, weight, acts, answer: counts.answer, tied: before.length > 0, x, pulls: pullsOf(row, x) };
+  };
   let known: Read[] = [];
   let seen = false;
-  let follow = 0;
+  let brings = new Float64Array(ways);
   /** Whoever came along would not have come alone, and says nothing about what brings people of their own accord. */
   const apart = (rows: Read[], alone: Fitted) => rows.flatMap((row) => {
-    const along = row.hit && follow > 0 ? cameAlong(logistic(alone(row.x)), row.pull, follow) : 0;
-    return along === 0 ? [row] : [{ ...row, weight: row.weight * (1 - along) }, { ...row, hit: 0, weight: row.weight * along }];
+    const along = row.y ? cameAlong(logistic(alone(row.x)), dot(brings, row.pulls)) : 0;
+    return along === 0 ? [row] : [{ ...row, weight: row.weight * (1 - along) }, { ...row, y: 0, weight: row.weight * along }];
   });
   let weights: ArrayLike<number> = prior;
   const alone: Fitted = (x) => dot(weights, x);
   // By turns: who came along, given what brings people alone; and what brings them alone, given who came along.
   const trials = () => known.map((row) => ({ ...row, alone: logistic(alone(row.x)) }));
-  const tellApart = (rows: Row[]) => {
-    known = readAll(rows);
-    seen = known.some(({ hit, before }) => hit && before.length > 0) && known.some(({ hit, before }) => !hit && before.length > 0);
-    weights = fitWeighed(apart(known, alone), prior, weights);
+  /** `from`: what the cases were read from, where how pull grows is still to be found out. */
+  const tellApart = (cases: Read[], from: Row[] | null) => {
+    known = cases;
+    seen = known.some(({ y, tied }) => y && tied) && known.some(({ y, tied }) => !y && tied);
+    weights = fitWeighed(apart(known, alone), prior, CHANCE, weights);
     // Until it has settled, or comes no nearer.
-    for (let [before, moved] = [follow || -1, Infinity]; seen; ) {
-      if (before > 0) {
-        // How pull grows with how often one reacts to someone.
-        const reaching = (reach: number) => { shape = { ...shape, reach }; known = known.map(pulled); };
-        const [reach] = descend(([reach]) => { if (reach! < 0) return Infinity; reaching(reach!); return fitFollow(trials()).cost; }, [shape.reach]);
-        reaching(reach!);
+    for (let [moved, round] = [Infinity, 0]; seen; round++) {
+      if (from && round > 0) {
+        // How pull grows with how much one does about someone's posts.
+        const reachTo = (reach: number) => { shape = { ...shape, reach }; known = known.map((each, i) => ({ ...each, pulls: pullsOf(from[i]!, each.x) })); };
+        const [reach] = descend(([reach]) => { if (reach! < 0) return Infinity; reachTo(reach!); return fitBrings(trials(), ways, brings).cost; }, [shape.reach]);
+        reachTo(reach!);
       }
-      follow = fitFollow(trials()).follow;
-      const change = Math.abs(follow - before);
-      if (change <= 0.01 * follow || change >= moved) break;
-      weights = fitWeighed(apart(known, alone), prior, weights);
-      [before, moved] = [follow, change];
+      const before = brings;
+      brings = fitBrings(trials(), ways, brings).brings as typeof brings;
+      const change = Math.max(...brings.map((value, i) => Math.abs(value - before[i]!) / (0.1 + value)));
+      if (round > 0 && (change <= 0.01 || change >= moved)) break;
+      weights = fitWeighed(apart(known, alone), prior, CHANCE, weights);
+      if (round > 0) moved = change;
     }
   };
-  tellApart(rows);
+  tellApart(rows.map(readOne), rows);
+  const few = known;
   // Now that it is known how to read them, and about what to expect, many more are read: all that is kept is learned from these.
-  const whole: Row[] = [];
-  relive(past, features, shape, about(FINE.learn), (_, here) => whole.push(...here));
-  tellApart(thin(whole, FINE.learn));
+  const whole: Read[] = [];
+  relive(past, features, kinds, shape, about(FINE.learn), (_, here) => { for (const row of here) whole.push(readOne(row)); });
+  tellApart(thin(whole, FINE.learn), null);
 
-  // --- which formula, on what came last; and what it learns from all that happened
-  const { formula, marks } = choose(formulas, apart(known, alone), prior, ({ hit, weight }, p) => weight * offBy(hit, p));
-  const learned = formula.fit(apart(known, alone), prior);
-  const odds = formula.odds(learned);
+  // --- what the formulas make of it
+  const cases = apart(known, alone);
+  const { said } = consult(formulas, cases, prior, CHANCE);
+  const odds = together(formulas, said);
+  const effects = effectsOf(known, odds, prior.length);
+  const usual = Float32Array.from(prior, (_, i) => total(known.map(({ x, weight }) => weight * x[i]!)) / total(known.map(({ weight }) => weight)));
 
-  // Of each trace: how much likelier someone comes who has as much more of it as people usually differ by.
-  const cases = total(known.map(({ weight }) => weight));
-  const asked = known.filter((_, i) => i % Math.ceil(known.length / FINE.shown) === 0);
-  const effects = names.map((_, i) => {
-    const middle = total(known.map(({ x, weight }) => weight * x[i + 1]!)) / cases;
-    const spread = Math.sqrt(total(known.map(({ x, weight }) => weight * (x[i + 1]! - middle) ** 2)) / cases);
-    return Math.exp(mean(asked.map(({ x }) => {
-      const further = x.slice();
-      further[i + 1]! += spread;
-      return odds(further) - odds(x);
-    })));
+  // --- what they do once they come. A kind nobody was ever seen doing about an account's posts may just not be seen there.
+  const told = new Map<number, Set<string>>();
+  for (const { account, reactors } of facts.posts) for (const { kinds } of reactors.values()) for (const kind of kinds.keys()) told.set(account, (told.get(account) ?? new Set()).add(kind));
+  const from = restFrom(kinds);
+  const cameOf = (rows: Read[]): Came[] => rows.flatMap(({ of, y, weight, acts, answer, x }) => {
+    if (!y) return [];
+    const post = facts.posts[of[0]]!;
+    const did = post.reactors.get(of[1])!.kinds;
+    return [{ of, weight, acts, answer, rest: x.slice(from), did: kinds.doing.map((kind) => (told.get(post.account)!.has(kind) ? (did.has(kind) ? 1 : 0) : null)) }];
   });
+  const { doing, firm } = fitDoing(cameOf(few), cameOf(known), kinds.doing, prior.length - from, formulas);
+  shape = { ...shape, kind: firm };
 
-  // Once more, now that it is known how to read it: how far beyond an ordinary post each one moved the people of its time.
-  const lifts = new Map<number, number>();
-  const plainOf = ordinary(names, features);
-  const memory = relive(past, features, shape, () => [FINE.lift, FINE.lift], (index, here) => {
-    if (here.length > 0) lifts.set(index, liftOf(readAll(here).map(({ x, weight }) => ({ weight, alone: logistic(odds(x)), usual: logistic(odds(plainOf(x))) }))));
+  // Once more, now that it is known how to read it: whom each post moved of the people of its time.
+  const crowds = new Map<number, Float64Array>();
+  const plainOf = ordinary(names, features, usual);
+  const made = { names, features, kinds, doing, shape };
+  const memory = relive(past, features, kinds, shape, () => [FINE.lift, FINE.lift], (index, here) => {
+    if (here.length > 0) {
+      crowds.set(index, crowdOf(made, here.map(readOne).map(({ x, weight, acts, answer }) => (
+        { x, weight, alone: logistic(odds(x)), usual: logistic(odds(plainOf(x))), does: doesOf(made, acts, answer, x) }))));
+    }
   });
   return {
-    memory, shape, names, features, middles, looks, usualGap, formula: formula.name, tried: marks, weights: learned, odds, effects, lifts,
-    follow: seen ? follow : null, answers: rows.some(({ counts }) => counts.there),
+    memory, shape, kinds, names, features, middles, usual, usualGap, said, odds, effects, doing, crowds,
+    brings: seen ? brings : null, answers: rows.some(({ counts }) => counts.there),
   };
 }
 
+type Made = Pick<People, "names" | "features" | "kinds" | "doing" | "shape">;
+/** For someone who comes: how likely they do each kind of thing. */
+const doesOf = ({ kinds, doing, shape }: Made, acts: Acts, answer: number, x: Float32Array): Float64Array => {
+  const rest = x.subarray(restFrom(kinds));
+  return Float64Array.from(doing, ({ odds }, k) => logistic(odds(readActs(acts, k, shape.kind, answer, rest))));
+};
+
+/** Whether something is the same for everyone who meets a post. */
+function ofPost({ names, features }: Pick<Made, "names" | "features">): (name: string) => boolean {
+  const shared = new Set<string>([...OF_POST, ...features.filter(({ varies }) => varies === "post" || varies === "author").map(({ name }) => name)]);
+  return (name) => shared.has(name);
+}
+
 /** The same person meeting an ordinary post at an ordinary time: whatever is of the post is taken as it usually is. */
-function ordinary(names: string[], features: Feature[]): (x: Float32Array) => Float32Array {
-  const own = new Set(["often", "tie", "answered", "lately", ...features.filter(({ varies }) => varies === "person" || varies === "author").map(({ name }) => name)]);
-  const post = names.flatMap((name, i) => (own.has(name) ? [] : [i + 1]));
+function ordinary(names: string[], features: Feature[], usual: Float32Array): (x: Float32Array) => Float32Array {
+  const own = new Set(["often", "tie", "answered", "lately", "drawn", ...features.filter(({ varies }) => varies === "person" || varies === "author").map(({ name }) => name)]);
+  const post = names.flatMap((name, i) => (own.has(name) || /^(bond|bond back|did): /.test(name) ? [] : [i + 1]));
   return (x) => {
     const plain = x.slice();
-    for (const i of post) plain[i] = 0;
+    for (const i of post) plain[i] = usual[i]!;
     return plain;
   };
 }
 
+/** Each formula: how far off it was on what came last, the less the better, and how much of a say that gives it. */
+export type Says = { name: string; off: number; say: number }[];
+export const saysOf = (said: Voice[]): Says => said.map(({ name, off, say }) => ({ name, off, say }));
+
 /**
- * What the world has learned about how people react. `odds`: how many times
- * likelier someone comes who has as much more of a trace as people usually
- * differ by; 1 where it makes no difference, below 1 where it keeps them away.
- * `tried`: every formula there was to choose from, and how far off it was on
- * what came last, the less the better.
+ * What the world has learned about people. `odds`: how many times likelier
+ * someone comes who has as much more of a trace as people usually differ by; 1
+ * where it makes no difference, below 1 where it keeps them away. `does`: the
+ * same for each kind of thing they do once they come. `brings`: how strongly it
+ * brings others along that someone did such a thing, or is followed.
  */
-export type Learned = { formula: string; tried: { name: string; off: number }[]; odds: Record<string, number>; shape: Shape; follow: number | null };
-export const learned = ({ names, effects, formula, tried, shape, follow }: People): Learned =>
-  ({ formula, tried, odds: Object.fromEntries(names.map((name, i) => [name, effects[i]!])), shape, follow });
+export type Learned = {
+  says: Says; odds: Record<string, number>; shape: Shape;
+  does: Record<string, { says: Says; odds: Record<string, number> }>;
+  brings: Record<string, number> | null;
+};
+export function learned({ names, effects, said, shape, kinds, doing, brings }: People): Learned {
+  const rest = names.slice(restFrom(kinds) - 1);
+  return {
+    says: saysOf(said), shape, odds: Object.fromEntries(names.map((name, i) => [name, effects[i]!])),
+    does: Object.fromEntries(doing.map(({ kind, said, effects }) => [kind, { says: saysOf(said), odds: Object.fromEntries([...ACTS, ...rest].map((name, i) => [name, effects[i]!])) }])),
+    brings: brings && Object.fromEntries([...kinds.doing, ...kinds.bonds].map((kind, i) => [kind, brings[i]!])),
+  };
+}
 
-/** `alone`: the chance of coming of their own accord; the rest of `chance` is coming along with others. `usual`: that of an ordinary post. `why`: the one thing that sets them apart most. */
-export type Likely = { person: number; chance: number; alone: number; usual: number; why: () => string };
+/** One known person before a post. `alone`: the chance of coming of their own accord; `usual`: that for an ordinary post. `does`: of each kind of thing, how likely they do it if they come. */
+type Moved = { x: Float32Array; alone: number; usual: number; does: Float64Array; weight?: number };
+/** `chance`: that they come, alone or along with others. `why`: the one thing that sets them apart most. */
+export type Likely = Moved & { person: number; chance: number; why: () => string };
 
-/** How much more than an ordinary post this one moves the people known of their own accord, as a log ratio. */
-export function liftOf(people: { alone: number; usual: number; weight?: number }[]): number {
-  let [now, usually] = [0, 0];
-  for (const { alone, usual, weight = 1 } of people) {
-    now += weight * alone;
-    usually += weight * usual;
+/** What `crowdOf` tells of those who come, by name. */
+export const crowdNames = (made: Made): string[] => ["more", ...made.names.filter((name) => !ofPost(made)(name)), ...made.kinds.doing.map((kind) => `does ${kind}`)];
+
+/**
+ * Whom a post moves, of those known by name: how many more than an ordinary post
+ * (a log ratio), what sets those who come apart from those who do not, and how
+ * much of each kind of thing they do.
+ */
+export function crowdOf(made: Made, people: Moved[]): Float64Array {
+  const shared = ofPost(made);
+  const own = made.names.flatMap((name, i) => (shared(name) ? [] : [i + 1]));
+  const out = new Float64Array(1 + own.length + made.doing.length);
+  let [now, usually, all] = [0, 0, 0];
+  for (const { x, alone, usual, does, weight = 1 } of people) {
+    now += weight * alone; usually += weight * usual; all += weight;
+    own.forEach((i, k) => (out[1 + k]! += weight * alone * x[i]!));
+    does.forEach((share, k) => (out[1 + own.length + k]! += weight * alone * share));
   }
-  return Math.log(now / usually);
+  for (let k = 1; k < out.length; k++) out[k]! /= now;
+  own.forEach((i, k) => { let middle = 0; for (const { x, weight = 1 } of people) middle += (weight * x[i]!) / all; out[1 + k]! -= middle; });
+  for (let k = 1 + own.length; k < out.length; k++) out[k] = Math.log(out[k]!);
+  out[0] = Math.log(now / usually);
+  return out;
+}
+
+/**
+ * Of a number that so many people make together, most of them unknown: how much
+ * of it stands behind each one known, going by who else is like them. `matters`:
+ * how much each thing `crowdOf` tells moves the number.
+ */
+export function standing(made: Made, matters: ArrayLike<number>, likely: Likely[]): Float64Array {
+  const shared = ofPost(made);
+  const own = made.names.flatMap((name, i) => (shared(name) ? [] : [i + 1]));
+  const come = likely.reduce((sum, { chance }) => sum + chance, 0);
+  const usual = Float64Array.from(made.doing, (_, k) => likely.reduce((sum, { chance, does }) => sum + chance * does[k]!, 0) / come);
+  const parts = Float64Array.from(likely, ({ chance, x, does }) => {
+    let more = 0;
+    own.forEach((i, k) => (more += matters[1 + k]! * x[i]!));
+    does.forEach((share, k) => (more += matters[1 + own.length + k]! * (share / usual[k]! - 1)));
+    return chance * Math.exp(more);
+  });
+  const whole = parts.reduce((sum, part) => sum + part, 0);
+  return parts.map((part) => part / whole);
 }
 
 /** Everyone known on the channel, most likely first. `followers`: who comes along with whom, when that was worked out already. */
 export function whoReacts(people: People, post: Encounter, followers: Followers = followersAt(people, post.channel, post.at)): Likely[] {
-  const { memory, shape, names, features, middles, looks, usualGap, odds } = people;
+  const { memory, shape, kinds, names, features, middles, usual, usualGap, odds, brings } = people;
   const crowd = memory.channels.get(post.channel)?.people;
   if (!crowd) return [];
-  const count = counter(memory, post);
+  const { counts, acts } = counter(memory, post, kinds);
   const size = 1 + names.length;
   const middle = new Float64Array(size);
-  const plainOf = ordinary(names, features);
-  const seen = [...crowd].filter((person) => person !== post.person).map((person) => {
-    const x = read(count(person), shape, usualGap, looks, size);
+  const plainOf = ordinary(names, features, usual);
+  const shared = ofPost(people);
+  const apart = names.flatMap((name, i) => (shared(name) ? [] : [{ name, i: i + 1 }]));
+  const all = [...crowd].filter((person) => person !== post.person).map((person): Likely => {
+    const seen = counts(person);
+    const x = read(seen, shape, usualGap, size);
     features.forEach(({ read }, i) => {
       const value = read({ ...post.given, person });
       if (value !== null) x[size - features.length + i] = value - middles[i]!;
     });
     x.forEach((value, i) => (middle[i]! += value / crowd.size));
-    return { person, x, log: odds(x) };
-  }).sort((a, b) => b.log - a.log || a.person - b.person);
-  const shared = new Set<string>([...OF_POST, ...features.filter(({ varies }) => varies === "post" || varies === "author").map(({ name }) => name)]);
-  const apart = names.flatMap((name, i) => (shared.has(name) ? [] : [{ name, i: i + 1 }]));
-  const all = seen.map(({ person, x, log }): Likely => {
-    const alone = logistic(log);
+    const log = odds(x);
     // What would be lost if they were like everyone in this one thing.
     const why = () => apart.map(({ name, i }) => {
       const alike = x.slice();
       alike[i] = middle[i]!;
       return { name, lost: log - odds(alike) };
     }).reduce((a, b) => (b.lost > a.lost ? b : a)).name;
-    return { person, chance: alone, alone, usual: logistic(odds(plainOf(x))), why };
-  });
+    const alone = logistic(log);
+    return { person, x, chance: alone, alone, usual: logistic(odds(plainOf(x))), does: doesOf(people, acts(person), seen.answer, x), why };
+  }).sort((a, b) => b.alone - a.alone || a.person - b.person);
   if (followers.size > 0) {
-    const now = passOn(all, followers);
+    const now = passOn(all.map((each) => ({ ...each, stir: stirOf(brings!, each) })), followers);
     for (const row of all) row.chance = now.get(row.person)!;
   }
   return all.sort((a, b) => b.chance - a.chance || a.person - b.person);
 }
+
+/** How strongly what someone would do carries. */
+export const stirOf = (brings: Float64Array, { does }: Moved) => does.reduce((sum, share, k) => sum + share * brings[k]!, 0);

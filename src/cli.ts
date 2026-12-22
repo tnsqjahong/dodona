@@ -73,7 +73,8 @@ const commands: Record<string, { takes: string; least: number; does: string; run
           chanceBest: best?.chances[i] ?? null,
           numbers: numbersOf(change),
           expected: change.named,
-          people: change.movers.map(({ accounts, chance, why }) => ({ ...who(accounts), chance, why })),
+          does: change.does,
+          people: change.movers.map(({ accounts, chance, why, does }) => ({ ...who(accounts), chance, why, does })),
           unknown: change.unknown,
         })),
       };

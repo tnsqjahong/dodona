@@ -27,7 +27,7 @@ test("a post's proof says who came, whom it was the first time for, and what the
     [["mina", true, false], ["joon", true, true], ["sora", false, true], ["u-1", false, true]]);
   assert.deepEqual(came.get("mina")!.then, []);
   assert.deepEqual(came.get("joon")!.then.map(({ kind, through }) => [kind, through]), [["signup", false]]);
-  assert.deepEqual([came.get("u-1")!.kinds, came.get("u-1")!.then.map(({ kind, through }) => [kind, through])], [[], [["purchase", true]]]);
+  assert.deepEqual([came.get("u-1")!.kinds, came.get("u-1")!.then.map(({ kind, through }) => [kind, through])], [["purchase"], [["purchase", true]]]);
 });
 
 test("a result changes what the world foretells next, by as much as it surprised", () => {

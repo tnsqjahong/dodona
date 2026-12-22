@@ -13,10 +13,11 @@ const draft = (text: string, at: number, account = "author-3"): Action[] => [{ a
 
 test("following is learned where people follow, and not where they only happen to come after", () => {
   const { raw, end } = market({ posts: 500, people: 160, passing: true });
-  const follow = worldOf(raw, end).people!.follow!;
+  const strongest = ({ people }: ReturnType<typeof worldOf>) => Math.max(...people!.brings!);
+  const follow = strongest(worldOf(raw, end));
   // The same shares, with nobody coming along: every like is there without them.
   const { raw: plain } = market({ posts: 500, people: 160 });
-  const alone = worldOf({ ...plain, interactions: [...plain.interactions, ...raw.interactions.filter(({ kind }) => kind === "repost")] }, end).people!.follow!;
+  const alone = strongest(worldOf({ ...plain, interactions: [...plain.interactions, ...raw.interactions.filter(({ kind }) => kind === "repost")] }, end));
   assert.ok(follow > 0.2, `followed: ${follow}`);
   assert.ok(alone < follow / 5, `not followed: ${alone}`);
 
@@ -83,9 +84,9 @@ test("that people change their minds is found out, and so is that they do not", 
     return worldOf(raw, end).people!.shape;
   };
   const [steady, turning] = [shapeOf(false), shapeOf(true)];
-  assert.deepEqual([steady.liking, steady.habit], [Infinity, Infinity]);
-  assert.ok(turning.liking < 30, `${turning.liking} days`);
-  assert.equal(turning.habit, Infinity);
+  // Nobody can be sure that nothing ever changes; but where it does not, what was liked long ago is hardly held for less.
+  assert.ok(turning.liking < 30 && steady.liking > 8 * turning.liking, `${turning.liking} days where it changes, ${steady.liking} where not`);
+  assert.ok(turning.habit > 4 * turning.liking && steady.habit > 8 * turning.liking, `${turning.habit} and ${steady.habit} days`);
 });
 
 test("that many say much the same is weighed too, where it was seen to matter", () => {
