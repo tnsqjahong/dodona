@@ -1,6 +1,6 @@
 // A world asked about posts it has not seen, out of facts that came later.
 import { airOf } from "./air.ts";
-import { saidBy, lastBefore, thereAt, type Facts, type Post } from "./facts.ts";
+import { saidBy, lastBefore, spansOf, thereAt, type Facts, type Post } from "./facts.ts";
 import type { Followers } from "./passing.ts";
 import { encounter, followersAt, liftOf, whoReacts, type Likely } from "./people.ts";
 import { ageOf, onward, sketchOf } from "./totals.ts";
@@ -13,8 +13,8 @@ export type Asked = {
   likely: Likely[] | null;
   /** Of the people it knew, those who reacted. */
   reacted: Set<number>;
-  /** On the log scale: `actual` against `mean`, give or take `wide`. `growth` is what age adds. */
-  numbers: { metric: string; at: number; age: number; mean: number; wide: number; actual: number; growth: number }[];
+  /** On the log scale: `actual` against `mean`, which may be off by each of `spreads` as well as by the next. `growth` is what age adds. */
+  numbers: { metric: string; at: number; age: number; mean: number; spreads: Float64Array; actual: number; growth: number }[];
 };
 
 /** Asked about a post it had seen, it goes on from the last it knew; null where nothing came since. */
@@ -24,7 +24,7 @@ export function asker(world: World, all: Facts): (post: Post & { postedAt: numbe
   const here = (account: number) => accountHere.get(all.accounts[account]!.id)!;
   const personHere = (person: number) => all.people[person]!.accounts.map((account) => facts.accounts[here(account)]!.person).find((known) => known >= 0) ?? -1;
   const there = new Map(all.accounts.map((_, i) => [here(i), i]));
-  const [said, air] = [saidBy(all), airOf(all)];
+  const [said, air] = [saidBy(all), airOf(all, spansOf(facts))];
   // The same variables and the same weights; only what was said since is new.
   const context = {
     facts, features: world.features, said: new Map([...said].map(([account, list]) => [here(account), list])),

@@ -50,15 +50,15 @@ node dist/cli.js compare examples/drafts.json market.batch.json
   "drafts": [
     {
       "name": "메뉴 소식",
-      "numbers": [{ "channel": "x", "metric": "views", "low": 761, "middle": 1270, "high": 2120 }, ...],
+      "numbers": [{ "channel": "x", "metric": "views", "low": 768, "middle": 1270, "high": 2120 }, ...],
       "expected": 21.6,
-      "people": [{ "channel": "x", "handle": "person-298", "chance": 0.7, "why": "often" }, ...],
+      "people": [{ "channel": "x", "handle": "person-298", "chance": 0.67, "why": "often" }, ...],
       "unknown": ["passing on", "becoming a customer"]
     },
     {
       "name": "러닝 모임",
-      "numbers": [{ "channel": "x", "metric": "views", "low": 348, "middle": 581, "high": 969 }, ...],
-      "expected": 12.9,
+      "numbers": [{ "channel": "x", "metric": "views", "low": 352, "middle": 587, "high": 976 }, ...],
+      "expected": 12.6,
       ...
     }
   ]
@@ -104,16 +104,17 @@ estimate(facts, { formulas: [...FORMULAS, mine], more: (facts) => [myFeature] })
 
 | 숨긴 글 960개 | Dodona | 단순 추측 |
 |---|---|---|
-| 반응할 사람 적중 | 27% | 14% |
+| 반응할 사람 적중 | 28% | 14% |
 | 조회 오차 | 1.4배 | 1.8배 |
 | 같은 계정의 두 글 중 조회가 많은 쪽 | 78% | 50% |
 
-단순 추측은 차례로 평소 자주 반응하는 사람, 그 계정의 평소 숫자, 동전 던지기다.
+단순 추측은 차례로 평소 자주 반응하는 사람, 그 계정(처음 보는 계정이면 그 채널)의 평소
+숫자, 동전 던지기다.
 
 자기 데이터에서 얼마나 맞는지는 `score`로 잰다. 단순 추측을
 이기기 전에는 예측을 근거로 결정하지 않는 것이 좋다.
 
-쌓일수록 나아진다. 같은 시장에서 반응할 사람을 맞힌 비율이 기간마다 25%, 26%, 29%, 30%로
+쌓일수록 나아진다. 같은 시장에서 반응할 사람을 맞힌 비율이 기간마다 24%, 26%, 29%, 30%로
 올랐고, 단순 추측은 14% 안팎에 머물렀다. 어떻게 움직이는지를 손으로 정하지 않고, 자료가 들어올 때마다 모든
 값이 다시 정해지기 때문이다([설계](docs/design.md#계산)).
 

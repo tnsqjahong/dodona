@@ -18,8 +18,9 @@
 import type { Air } from "./air.ts";
 import { lastBefore, type Facts, type Post, type Reading, type Said } from "./facts.ts";
 import type { Feature } from "./features.ts";
+import { FINE } from "./fine.ts";
 import type { Traits } from "./raw.ts";
-import { cholesky, descend, dot, forward, mean, solve, someOf } from "./solve.ts";
+import { cholesky, descend, dot, forward, mean, normal, random, solve, someOf, SURE, tail } from "./solve.ts";
 import { TEXT_SIZE, textVector } from "./text.ts";
 
 const HOUR = 3_600_000;
@@ -78,8 +79,13 @@ type AccountSums = { one: number; y: number; t: Float64Array };
 
 export type Totals = {
   layout: Layout;
+  /** What `describe` tells that ever was anything but nothing, and how far each of all it tells may matter. */
+  seen: Int32Array;
+  matters: Float64Array;
   size: number;
   spread: { account: number; post: number; noise: number; circumstances: number; told: number; words: number };
+  /** How far accounts, posts and readings may well spread instead, each of these as likely as the next: many and near where much was seen, far apart where little was. */
+  plausible: { account: number; post: number; noise: number }[];
   factor: Float64Array;
   effects: Float64Array;
   accounts: Map<number, AccountSums>;
@@ -133,9 +139,6 @@ function describe(layout: Layout, facts: Facts, sketch: Sketch, age: number): Fl
   row[row.length - 1] = age;
   return row;
 }
-
-/** Posts enough to tell how far accounts, posts and readings spread. */
-const ENOUGH = 2_000;
 
 type Collapsed = { account: number; row: Float64Array; n: number; a1: number; a2: number; y1: number; y2: number; ay: number };
 
@@ -221,28 +224,27 @@ function summed(from: Collapsed[], size: number) {
   };
 }
 
-/** Null when the data cannot tell accounts, posts and time apart yet. */
-export function fitTotals(facts: Facts, all: Map<number, Sketch>, channel: string, metric: string): Totals | null {
+/** Null while there is no second post to hold the first against. */
+export function fitTotals({ facts, features }: Context, all: Map<number, Sketch>, channel: string, metric: string): Totals | null {
   const having = facts.posts.flatMap((post, i) => (post.channel === channel && post.postedAt !== null && post.numbers.has(metric) ? [i] : []));
-  const times = Map.groupBy(having, (i) => facts.posts[i]!.account);
-  // Where a single account has this number more than once there are no others to
-  // tell it apart from: it is itself what is usual, and nothing can be said about
-  // anyone else.
-  const telling = [...times].filter(([, mine]) => mine.length > 1);
-  if (telling.length === 0) return null;
-  const only = telling.length === 1 ? telling[0]![0] : null;
-  const indexes = only === null ? having : times.get(only)!;
-  const used = indexes.map((i) => facts.posts[i]!);
-  const perAccount = new Map([...times].map(([account, mine]) => [account, mine.length]));
+  if (having.length < 2) return null;
+  const accountsHaving = new Set(having.map((i) => facts.posts[i]!.account));
+  // Where a single account has this number there are no others to tell it apart
+  // from: it is itself what is usual, and nothing can be said about anyone else.
+  const only = accountsHaving.size === 1 ? facts.posts[having[0]!]!.account : null;
+  // What is the account's is told from what is the post's by those who have it
+  // more than once. Where nobody does, the two are one, and just as well known.
+  const again = only === null && having.length > accountsHaving.size;
+  const used = having.map((i) => facts.posts[i]!);
 
-  const sketches = indexes.map((i) => all.get(i)!);
+  const sketches = having.map((i) => all.get(i)!);
   const parents = sketches.map((sketch) => answered(metric, sketch));
   const layout: Layout = {
     metric,
     answered: { size: mean(parents.flatMap(({ size }) => size ?? [])), wait: mean(parents.flatMap(({ wait }) => wait ?? [])) },
     gap: mean(sketches.flatMap((sketch) => gapOf(sketch) ?? [])),
     length: mean(sketches.flatMap(({ text }) => (text === null ? [] : [lengthOf(text)]))),
-    told: sketches[0]!.told.map((_, i) => mean(sketches.flatMap(({ told }) => told[i] ?? []))),
+    told: features.map(({ word }, i) => (word ? 0 : mean(sketches.flatMap(({ told }) => told[i] ?? [])))),
   };
 
   const collapsed: Collapsed[] = used.map((post, i) => {
@@ -253,24 +255,29 @@ export function fitTotals(facts: Facts, all: Map<number, Sketch>, channel: strin
     }
     return c;
   });
-  const size = collapsed[0]!.row.length;
-  const words = size - 2 - TEXT_SIZE;
+  // What nobody was ever told of has nothing to say yet, and is left out of the sums.
+  const full = collapsed[0]!.row.length;
+  const [words, last] = [full - 2 - TEXT_SIZE, full - 1];
   const told = words - layout.told.length;
+  const seen = Int32Array.from([...collapsed[0]!.row.keys()].filter((i) => i === last || collapsed.some(({ row }) => row[i] !== 0)));
+  for (const each of collapsed) each.row = seen.length === full ? each.row : Float64Array.from(seen, (i) => each.row[i]!);
+  const size = seen.length;
+  // People: the number moves with them about one for one, or less.
+  const spreadOf = (i: number, circumstances: number, toldSpread: number, wordSpread: number) => (i < told ? circumstances : i < words ? toldSpread : i < full - 2 ? wordSpread : 1);
 
   const withPrior = (m: Float64Array, circumstances: number, toldSpread: number, wordSpread: number) => {
-    const full = m.slice();
+    const all = m.slice();
     let logPrior = 0;
     for (let i = 1; i < size - 1; i++) {
-      // People: the number moves with them about one for one, or less.
-      const spread = i < told ? circumstances : i < words ? toldSpread : i < size - 2 ? wordSpread : 1;
-      full[i * size + i]! += 1 / spread;
+      const spread = spreadOf(seen[i]!, circumstances, toldSpread, wordSpread);
+      all[i * size + i]! += 1 / spread;
       logPrior += Math.log(spread);
     }
-    return { factor: cholesky(full, size), logPrior };
+    return { factor: cholesky(all, size), logPrior };
   };
 
   // How far things spread is told well enough by some of it; what the posts then say is worked out from all of them.
-  const some = summed(someOf([...Map.groupBy(collapsed, ({ account }) => account).values()], ENOUGH), size);
+  const some = summed(someOf([...Map.groupBy(collapsed, ({ account }) => account).values()], FINE.spread), size);
 
   const usual = collapsed.map(({ y1, n }) => y1 / n);
   const middle = mean(usual);
@@ -281,7 +288,7 @@ export function fitTotals(facts: Facts, all: Map<number, Sketch>, channel: strin
     // as near to nothing as arithmetic can still work with.
     if (Math.min(...x) < start - 15) return Infinity;
     const [free, post, noise, circumstances, toldSpread, wordSpread] = x.map((value) => Math.exp(value)) as [number, number, number, number, number, number];
-    const account = only === null ? free : 0;
+    const account = again ? free : 0;
     const name = `${account},${post},${noise}`;
     if (!kept.has(name)) kept.set(name, some(account, post, noise));
     const { m, b, yy, logDet } = kept.get(name)!;
@@ -291,15 +298,25 @@ export function fitTotals(facts: Facts, all: Map<number, Sketch>, channel: strin
     const fitted = forward(factor, size, b);
     return logDet + logPrior + logFactor + yy - dot(fitted, fitted);
   };
-  const best = descend(cost, [start, start, start - 2, start - 4, start - 4, start - 4]).map((value) => Math.exp(value));
+  let likeliest = descend(cost, [start, start, start - 2, start - 4, start - 4, start - 4]);
+  // That circumstances matter at all is only taken for true where it foretells better than luck would; else a few posts would seem to prove that mornings are better.
+  for (const dim of [3, 4, 5]) {
+    const nothing = likeliest.map((value, i) => (i === dim ? start - 15 : value));
+    const rest = (fine: number, start: number[]) => { const found = descend((x) => cost(nothing.map((value, i) => (i < 3 ? x[i]! : value))), start.slice(0, 3), 0.01, fine); return nothing.map((value, i) => found[i] ?? value); };
+    const without = rest(0.5, nothing);
+    if (tail(Math.sqrt(Math.max(cost(without) - cost(likeliest), 0))) >= 1 - SURE) likeliest = rest(0.125, without);
+  }
+  const best = likeliest.map((value) => Math.exp(value));
   const [free, post, noise, circumstances, toldSpread, wordSpread] = best as [number, number, number, number, number, number];
-  const account = only === null ? free : 0;
+  const account = again ? free : 0;
   const { m, b, accounts } = summed(collapsed, size)(account, post, noise);
   const { factor } = withPrior(m, circumstances, toldSpread, wordSpread);
   return {
-    layout, size, factor, accounts,
+    layout, seen, size, factor, accounts,
+    matters: Float64Array.from({ length: full }, (_, i) => spreadOf(i, circumstances, toldSpread, wordSpread)),
     effects: solve(factor, size, b),
     spread: { account, post, noise, circumstances, told: toldSpread, words: wordSpread },
+    plausible: plausibleSpreads(cost, likeliest, start).map(([account, post, noise]) => ({ account: again ? account! : 0, post: post!, noise: noise! })),
     // A text vector has length one, so this is the spread of its effect.
     wordsMatter: Math.exp(Math.sqrt(wordSpread)),
     posts: used.length,
@@ -308,38 +325,70 @@ export function fitTotals(facts: Facts, all: Map<number, Sketch>, channel: strin
 }
 
 /**
- * Expected log(1 + value) of each post and how the errors of those expectations
- * move together. `luck` is the spread of one actual post around its expectation.
+ * From few accounts or posts nobody can say how far they spread: the likeliest
+ * is only a guess, and most often too small a one. So a walk is taken through
+ * all that make what was seen about as likely, staying longer where it is
+ * likelier (Metropolis). That a spread is many times larger than all that was
+ * seen is held to be unlikely beforehand (a half-Cauchy on the scale of what was
+ * seen, after Gelman).
  */
-export function forecast(totals: Totals, facts: Facts, asked: { sketch: Sketch; age: number }[]) {
-  const { size, spread, factor, effects, accounts, layout } = totals;
-  const rows = asked.map(({ sketch, age }) => {
-    const row = describe(layout, facts, sketch, age);
-    const sums = accounts.get(sketch.account);
-    const left = spread.account / (1 + spread.account * (sums?.one ?? 0));
-    const mean = dot(row, effects) + (sums ? left * (sums.y - dot(sums.t, effects)) : 0);
-    const unsure = sums ? row.map((value, i) => value - left * sums.t[i]!) : row;
-    return { account: sketch.account, mean, left, half: forward(factor, size, unsure) };
+function plausibleSpreads(cost: (x: number[]) => number, likeliest: number[], scale: number): number[][] {
+  const unlikely = (x: number[]) => cost(x) / 2 - x.reduce((sum, log, i) => (i < 3 ? sum + log / 2 - Math.log1p(Math.exp(log - scale)) : sum), 0);
+  const next = random(1);
+  let here = likeliest;
+  let now = unlikely(here);
+  return Array.from({ length: FINE.plausible }, (_, round) => {
+    for (let dim = 0; dim < 3; dim++) {
+      // Long steps where little is known, short ones where much is.
+      const there = here.map((value, i) => (i === dim ? value + [2, 0.5, 0.1][round % 3]! * normal(next) : value));
+      const then = unlikely(there);
+      if (Math.log(1 - next()) < now - then) [here, now] = [there, then];
+    }
+    return here.slice(0, 3).map((value) => Math.exp(value));
   });
-  const n = rows.length;
-  const covariance = new Float64Array(n * n);
-  rows.forEach((a, i) => rows.forEach((b, j) => {
-    covariance[i * n + j] = dot(a.half, b.half) + (a.account === b.account ? a.left : 0);
-  }));
-  return { means: rows.map(({ mean }) => mean), covariance, luck: spread.post + spread.noise };
 }
 
 /**
- * One post at a later age, on the log scale, give or take `wide`. What it
- * already did (`readings`) tells how much of it is the post itself.
+ * Expected log(1 + value) of each post. `together`: how the errors of what was
+ * learned from all move together. `apart`: how unsure its account is, where
+ * accounts spread so far; `wider`: how many times more unsure what was learned
+ * is where posts spread so far. The rest is the luck of a single post and reading.
  */
-export function onward(totals: Totals, facts: Facts, sketch: Sketch, readings: Reading[], age: number): { mean: number; wide: number } {
-  const seen = readings.map(({ at, value }) => ({ sketch, age: ageOf(at, sketch.at), y: Math.log1p(value) }));
-  const { means, covariance } = forecast(totals, facts, [{ sketch, age }, ...seen]);
-  const { post, noise } = totals.spread;
-  const known = post / (noise + seen.length * post);
+export function forecast(totals: Totals, facts: Facts, asked: { sketch: Sketch; age: number }[]) {
+  const { seen, matters, size, spread, factor, effects, accounts, layout } = totals;
+  const known = new Set(seen);
+  const rows = asked.map(({ sketch, age }) => {
+    const all = describe(layout, facts, sketch, age);
+    const row = Float64Array.from(seen, (i) => all[i]!);
+    const sums = accounts.get(sketch.account);
+    const one = sums?.one ?? 0;
+    const left = spread.account / (1 + spread.account * one);
+    const mean = dot(row, effects) + (sums ? left * (sums.y - dot(sums.t, effects)) : 0);
+    const unsure = sums ? row.map((value, i) => value - left * sums.t[i]!) : row;
+    return { account: sketch.account, mean, apart: (account: number) => account / (1 + account * one), half: forward(factor, size, unsure), fresh: all.map((value, i) => (known.has(i) ? 0 : value * Math.sqrt(matters[i]!))) };
+  });
+  const n = rows.length;
+  const together = new Float64Array(n * n);
+  rows.forEach((a, i) => rows.forEach((b, j) => (together[i * n + j] = dot(a.half, b.half) + dot(a.fresh, b.fresh))));
+  const own = spread.post + spread.noise;
   return {
-    mean: means[0]! + known * seen.reduce((sum, { y }, i) => sum + y - means[i + 1]!, 0),
-    wide: Math.sqrt(covariance[0]! + known * noise + noise),
+    means: rows.map(({ mean }) => mean), together, apart: rows.map(({ apart }) => apart),
+    // What was learned from all is as unsure as the single posts it was learned from.
+    wider: ({ post, noise }: { post: number; noise: number }) => (post + noise) / own,
+  };
+}
+
+/**
+ * One post at some age, on the log scale: what is expected, and how far it may
+ * well be off, each of these as likely as the next. What it already did
+ * (`readings`) tells how much of it is the post itself.
+ */
+export function onward(totals: Totals, facts: Facts, sketch: Sketch, readings: Reading[], age: number): { mean: number; spreads: Float64Array } {
+  const seen = readings.map(({ at, value }) => ({ sketch, age: ageOf(at, sketch.at), y: Math.log1p(value) }));
+  const { means, together, apart, wider } = forecast(totals, facts, [{ sketch, age }, ...seen]);
+  const { post, noise } = totals.spread;
+  return {
+    mean: means[0]! + (post / (noise + seen.length * post)) * seen.reduce((sum, { y }, i) => sum + y - means[i + 1]!, 0),
+    spreads: Float64Array.from(totals.plausible, ({ account, post, noise }) => Math.sqrt(together[0]! * wider({ post, noise }) + apart[0]!(account) + (post * noise) / (noise + seen.length * post) + noise)),
   };
 }

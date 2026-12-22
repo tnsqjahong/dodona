@@ -3,16 +3,16 @@ import { deserialize, serialize } from "node:v8";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { airOf } from "./air.ts";
 import { lastBefore, saidBy, thereAt, type Facts } from "./facts.ts";
+import { FINE } from "./fine.ts";
 import { featuresIn, type Feature } from "./features.ts";
 import { FORMULAS, type Formula } from "./formulas.ts";
 import { carriersOf, type Followers } from "./passing.ts";
 import type { Traits } from "./raw.ts";
 import { appear, encounter, fitPeople, followersAt, liftOf, react, whoReacts, type Memory, type People } from "./people.ts";
-import { cholesky, normal, random, SURE, WIDE } from "./solve.ts";
-import { fitTotals, forecast, sketchesOf, sketchOf, type Context, type Sketch, type Totals } from "./totals.ts";
+import { cholesky, normal, random, SURE, within } from "./solve.ts";
+import { fitTotals, forecast, onward, sketchesOf, sketchOf, type Context, type Sketch, type Totals } from "./totals.ts";
 
 const HOUR = 3_600_000;
-const DRAWS = 4000;
 
 export type World = Context & {
   /** Channel -> the metrics seen on it. */
@@ -34,8 +34,6 @@ export type Mover = {
   passed: number;
   /** The one thing that sets them apart most: a trace every world has, or a variable of the data. */
   why: string;
-  /** Posts they reacted to before, latest first. */
-  because: string[];
 };
 export type Unknown = "numbers" | "people" | "words" | "passing on" | "becoming a customer";
 /** Someone whose coming brings others: how likely it is, and how many more come if they do. */
@@ -78,7 +76,7 @@ function worldFrom(facts: Facts, features: Feature[], people: People | null, fit
   let sketches: Map<number, Sketch> | undefined;
   const totals = (channel: string, metric: string) => {
     const name = JSON.stringify([channel, metric]);
-    if (!fitted.has(name)) fitted.set(name, fitTotals(facts, sketches ??= sketchesOf(context, people?.lifts ?? new Map()), channel, metric));
+    if (!fitted.has(name)) fitted.set(name, fitTotals(context, sketches ??= sketchesOf(context, people?.lifts ?? new Map()), channel, metric));
     return fitted.get(name)!;
   };
   return { ...context, metrics, totals, people };
@@ -127,6 +125,13 @@ function meet(world: Context, action: Action, people: People | null, followers?:
   return { account, channel: actor.channel, met, likely, sketch };
 }
 
+/** A number that is so much on the log scale, and may be off by each of these. */
+export function rangeOf(mean: number, spreads: Float64Array): Range {
+  const far = within(spreads);
+  const at = (value: number) => Math.max(0, Math.expm1(value));
+  return { low: at(mean - far), middle: at(mean), high: at(mean + far) };
+}
+
 /** What a single action would do by `hours` after it. `followers`: who comes along with whom, when that was worked out already. */
 export function outlook(world: World, action: Action, hours: number, followers?: Followers) {
   const { account, channel, likely, sketch } = meet(world, action, world.people, followers);
@@ -136,9 +141,8 @@ export function outlook(world: World, action: Action, hours: number, followers?:
     numbers: (world.metrics.get(channel) ?? []).flatMap((metric): Change["numbers"] => {
       const model = modelOf(world, channel, metric, account);
       if (!model) return [];
-      const { means, covariance, luck } = forecast(model, world.facts, [{ sketch, age }]);
-      const at = (side: number) => Math.max(0, Math.expm1(means[0]! + side * WIDE * Math.sqrt(covariance[0]! + luck)));
-      return [{ channel, metric, range: { low: at(-1), middle: at(0), high: at(1) } }];
+      const { mean, spreads } = onward(model, world.facts, sketch, [], age);
+      return [{ channel, metric, range: rangeOf(mean, spreads) }];
     }),
   };
 }
@@ -154,7 +158,7 @@ function play(world: World, actions: Action[]) {
     const { account, channel, met, likely, sketch } = meet({ ...world, said }, action, memory && { ...people!, memory });
     said.set(account, [...(said.get(account) ?? []), { at: action.at, text: action.text }].sort((a, b) => a.at - b.at));
     if (memory) {
-      for (const [person, more] of carriersOf(likely, followersAt({ ...people!, memory }, channel, met.at), 10)) carries.set(person, (carries.get(person) ?? 0) + more);
+      for (const [person, more] of carriersOf(likely, followersAt({ ...people!, memory }, channel, met.at))) carries.set(person, (carries.get(person) ?? 0) + more);
       for (const { person, chance, alone, why } of likely) {
         const passed = chance - alone;
         const before = missed.get(person);
@@ -197,35 +201,42 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
       const beyond = new Set(everything.flatMap(({ candidate, sketch }) => (model.only !== null && model.only !== sketch.account ? [candidate] : [])));
       const asked = everything.filter(({ candidate }) => !beyond.has(candidate));
       if (asked.length === 0) continue;
-      const { means, covariance, luck } = forecast(model, facts, asked);
-      const factor = cholesky(covariance, asked.length);
+      const { means, together, apart, wider } = forecast(model, facts, asked);
+      const factor = cholesky(together, asked.length);
+      const speakers = new Map<number, number>();
       const next = random(1);
-      const expected = candidates.map(() => new Float64Array(DRAWS));
-      const actual = candidates.map(() => new Float64Array(DRAWS));
+      const expected = candidates.map(() => new Float64Array(FINE.draws));
+      const actual = candidates.map(() => new Float64Array(FINE.draws));
       const noise = new Float64Array(asked.length);
-      for (let draw = 0; draw < DRAWS; draw++) {
+      for (let draw = 0; draw < FINE.draws; draw++) {
+        // Each time another of the spreads that may well be true.
+        const { account, post, noise: reading } = model.plausible[draw % model.plausible.length]!;
+        const stretch = Math.sqrt(wider({ post, noise: reading }));
+        for (const { sketch } of asked) speakers.set(sketch.account, 0);
+        for (const who of speakers.keys()) speakers.set(who, normal(next));
         for (let i = 0; i < asked.length; i++) {
           noise[i] = normal(next);
           let value = means[i]!;
-          for (let k = 0; k <= i; k++) value += factor[i * asked.length + k]! * noise[k]!;
+          for (let k = 0; k <= i; k++) value += stretch * factor[i * asked.length + k]! * noise[k]!;
+          value += Math.sqrt(apart[i]!(account)) * speakers.get(asked[i]!.sketch.account)!;
           expected[asked[i]!.candidate]![draw]! += Math.max(Math.expm1(value), 0);
-          actual[asked[i]!.candidate]![draw]! += Math.max(Math.expm1(value + Math.sqrt(luck) * normal(next)), 0);
+          actual[asked[i]!.candidate]![draw]! += Math.max(Math.expm1(value + Math.sqrt(post + reading) * normal(next)), 0);
         }
       }
       const present = new Set(asked.map(({ candidate }) => candidate));
       for (const candidate of present) {
         const sorted = actual[candidate]!.slice().sort();
-        const at = (share: number) => sorted[Math.floor(share * (DRAWS - 1))]!;
+        const at = (share: number) => sorted[Math.floor(share * (FINE.draws - 1))]!;
         numbers[candidate]!.push({
           channel, metric, range: { low: at((1 - SURE) / 2), middle: at(0.5), high: at((1 + SURE) / 2) },
         });
       }
       if (goal?.channel === channel && goal.metric === metric) {
         const wins = candidates.map(() => 0);
-        for (let draw = 0; draw < DRAWS; draw++) {
+        for (let draw = 0; draw < FINE.draws; draw++) {
           const most = Math.max(...[...present].map((candidate) => expected[candidate]![draw]!));
           const top = [...present].filter((candidate) => expected[candidate]![draw]! === most);
-          for (const candidate of top) wins[candidate]! += 1 / top.length / DRAWS;
+          for (const candidate of top) wins[candidate]! += 1 / top.length / FINE.draws;
         }
         const chances = wins.map((share, candidate) => (present.has(candidate) ? share : null));
         const clear = present.size > 1 ? chances.findIndex((share) => share !== null && share >= SURE) : -1;
@@ -250,13 +261,9 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
       numbers: numbers[candidate]!,
       named: movers.reduce((sum, { chance }) => sum + chance, 0),
       passed: movers.reduce((sum, { passed }) => sum + passed, 0),
-      carriers: [...carries].filter(([, more]) => more > 0).sort((a, b) => b[1] - a[1]).slice(0, 10)
+      carriers: [...carries].sort((a, b) => b[1] - a[1])
         .map(([person, more]) => ({ accounts: accountsOf(person), chance: chances.get(person)!, carries: more })),
-      movers: movers.map(({ person, chance, why, passed }) => ({
-        accounts: accountsOf(person), chance, why, passed,
-        because: facts.people[person]!.reactedTo.toSorted((a, b) => (facts.posts[b]!.postedAt ?? 0) - (facts.posts[a]!.postedAt ?? 0))
-          .slice(0, 3).map((post) => facts.posts[post]!.id),
-      })),
+      movers: movers.map(({ person, chance, why, passed }) => ({ accounts: accountsOf(person), chance, why, passed })),
       unknown: [...unknown],
     };
   });

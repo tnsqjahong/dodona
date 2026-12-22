@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { build, compare, estimate, knowable, learned, pack, unpack, type Action, type Case, type Raw } from "../src/index.ts";
+import { build, compare, estimate, knowable, learned, pack, score, unpack, type Action, type Case, type Raw } from "../src/index.ts";
 import { choose, FORMULAS } from "../src/formulas.ts";
 import { market } from "../src/market.ts";
-import { fitWeighed, logistic, random } from "../src/solve.ts";
+import { fitWeighed, logistic, normal, random } from "../src/solve.ts";
 
 const DAY = 86_400_000;
 const { raw, end } = market({ posts: 500, people: 160 });
@@ -54,9 +54,9 @@ test("so is something about the world at large, and it moves the numbers", () =>
 test("the formula that says best what came last is the one that is used", () => {
   const cases = (chance: (a: number, b: number) => number): Case[] => {
     const next = random(9);
-    return Array.from({ length: 4000 }, () => {
+    return Array.from({ length: 4000 }, (_, i) => {
       const [a, b] = [2 * next() - 1, 2 * next() - 1];
-      return { x: Float64Array.of(1, a, b), hit: next() < logistic(chance(a, b)) ? 1 : 0, weight: 1 };
+      return { x: Float32Array.of(1, a, b), hit: next() < logistic(chance(a, b)) ? 1 : 0, weight: 1, of: [Math.floor(i / 10), i % 10] };
     });
   };
   const best = (chance: (a: number, b: number) => number) =>
@@ -78,8 +78,82 @@ test("what is learned settles, however rare and extreme a thing is", () => {
   const next = random(4);
   const cases = Array.from({ length: 3000 }, () => {
     const [a, far] = [2 * next() - 1, next() < 0.005 ? 3000 * next() : 0];
-    return { x: Float64Array.of(1, a, far), hit: next() < logistic(a - 1 - far / 500) ? 1 : 0, weight: 1 };
+    return { x: Float32Array.of(1, a, far), hit: next() < logistic(a - 1 - far / 500) ? 1 : 0, weight: 1 };
   });
   const [, weight, rare] = fitWeighed(cases, [0, 0, 0]);
   assert.ok(Math.abs(weight! - 1) < 0.25 && Math.abs(rare! + 1 / 500) < 0.02, `${weight} ${rare}`);
+});
+
+test("what others did once each tells what our first would do", () => {
+  // A funding site: every project by someone else, and dearer ones backed by fewer.
+  const next = random(8);
+  const [price, day] = [Array.from({ length: 240 }, () => Math.exp(2 + 3 * next())), (i: number) => end - (300 - i) * DAY];
+  const account = (id: string, company = false) => ({ id, channel: "fund", handle: id, company });
+  const site: Raw = {
+    accounts: [...price.map((_, i) => account(`maker-${i}`)), account("us", true)],
+    posts: price.map((each, i) => ({
+      id: `project-${i}`, author: `maker-${i}`, observedAt: day(i), readAt: day(i), postedAt: day(i), text: "함께 만들어요", format: null, traits: { price: each }, replyTo: null, quoteOf: null,
+    })),
+    interactions: [],
+    observations: price.flatMap((each, i) => {
+      const all = Math.exp(8 - 0.6 * Math.log(each) + 0.5 * (next() + next() - 1));
+      return [1, 7, 14].map((days) => ({ post: `project-${i}`, account: null, metric: "backers", value: Math.round(all * (days / 14) ** 0.5), observedAt: day(i) + days * DAY }));
+    }),
+  };
+  const ours = (each: number): Action[] => [{ account: "us", at: end, text: "함께 만들어요", format: null, replyTo: null, traits: { price: each } }];
+  const goal = { channel: "fund", metric: "backers" };
+  const { changes, best } = compare(estimate(build(knowable(site, end))), [ours(15), ours(120)], 14 * 24, goal);
+  [15, 120].forEach((each, i) => {
+    const { range } = changes[i]!.numbers[0]!;
+    const truth = Math.exp(8 - 0.6 * Math.log(each));
+    assert.ok(range.low < truth && truth < range.high && range.high < 4 * range.low, `${JSON.stringify(range)} for ${truth}`);
+  });
+  assert.equal(best!.candidate, 0);
+  const [marks] = score(site).numbers;
+  assert.ok(marks!.posts > 100 && marks!.world < marks!.guess, JSON.stringify(marks));
+});
+
+/** Posts that got what they got by luck alone, and what else is told. */
+const byChance = (accounts: string[], posts: { by: string; day: number; value: number; read: number[] }[], more: Raw["observations"] = []): Raw => ({
+  accounts: accounts.map((id) => ({ id, channel: "x", handle: id, company: id.startsWith("us") })), interactions: [],
+  posts: posts.map(({ by, day }, i) => ({ id: `${i}`, author: by, observedAt: end - day * DAY, readAt: end - day * DAY, postedAt: end - day * DAY, text: null, format: null, replyTo: null, quoteOf: null })),
+  observations: [...posts.flatMap(({ value, day, read }, i) => read.map((later) => ({ post: `${i}`, account: null, metric: "views", value: Math.round(value), observedAt: end - (day - later) * DAY }))), ...more],
+});
+const rangeFor = (raw: Raw, account: string) =>
+  compare(estimate(build(knowable(raw, end))), [[{ account, at: end, text: null, format: null, replyTo: null }]], 24).changes[0]!.numbers[0]!.range;
+
+test("what came of a post is not taken for what brought it", () => {
+  // Followers are read only a day after each post, when its views have brought them.
+  const next = random(11);
+  const posts = Array.from({ length: 200 }, (_, i) => ({ by: `a${i}`, day: 100 - i / 2.2, value: Math.exp(5 + 3 * next()), read: [1] }));
+  const followers = (account: string, value: number, day: number) => ({ post: null, account, metric: "followers", value: Math.round(value), observedAt: end - day * DAY });
+  const raw = byChance([...posts.map(({ by }) => by), "us-small", "us-large"], posts,
+    [...posts.map(({ by, value, day }) => followers(by, 50 + value, day - 1)), followers("us-small", 200, 1), followers("us-large", 3000, 1)]);
+  const [small, large] = [rangeFor(raw, "us-small").middle, rangeFor(raw, "us-large").middle];
+  assert.ok(Math.abs(Math.log(large / small)) < 0.1, `${small} with 200 followers, ${large} with 3000`);
+});
+
+test("a range holds as often as it says, also where only three others were ever seen", () => {
+  let inside = 0;
+  const times = 300;
+  const next = random(31);
+  for (let time = 0; time < times; time++) {
+    const posts = ["a", "b", "c"].map((by) => ({ by, day: 20 + 150 * next(), value: Math.exp(6 + 1.1 * normal(next)), read: [1, 7] }));
+    const { low, high } = rangeFor(byChance(["a", "b", "c", "us"], posts), "us");
+    const came = Math.exp(6 + 1.1 * normal(next));
+    if (came >= low && came <= high) inside += 1;
+  }
+  assert.ok(inside / times > 0.73 && inside / times < 0.88, `${inside} of ${times}`);
+});
+
+test("words that mean nothing do no harm, however many there are", () => {
+  const next = random(17);
+  const word = () => `w${Math.floor(next() * 60)}`;
+  const noisy: Raw = { ...raw, posts: raw.posts.map((post) => ({ ...post, traits: { mark: word() } })), words: raw.accounts.map(({ id }) => ({ account: id, name: "tag", value: word(), observedAt: 0 })) };
+  const [plain, full] = [raw, noisy].map((each) => estimate(build(knowable(each, end))));
+  const asked = raw.posts.slice(-60).map(({ text }) => draft({ text }));
+  const named = (world: typeof plain) => compare(world!, asked, 24).changes.map(({ movers }) => new Set(movers.slice(0, 15).map(({ accounts }) => accounts[0])));
+  const [before, after] = [named(plain), named(full)];
+  const same = before.reduce((sum, people, i) => sum + [...people].filter((person) => after[i]!.has(person)).length / 15, 0) / before.length;
+  assert.ok(same > 0.8, `${same}`);
 });

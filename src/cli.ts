@@ -73,7 +73,7 @@ const commands: Record<string, { takes: string; least: number; does: string; run
           chanceBest: best?.chances[i] ?? null,
           numbers: numbersOf(change),
           expected: change.named,
-          people: change.movers.slice(0, 20).map(({ accounts, chance, why }) => ({ ...who(accounts), chance, why })),
+          people: change.movers.map(({ accounts, chance, why }) => ({ ...who(accounts), chance, why })),
           unknown: change.unknown,
         })),
       };
@@ -94,7 +94,7 @@ const commands: Record<string, { takes: string; least: number; does: string; run
         best: { before: nameOf(before.best?.candidate), after: nameOf(after.best?.candidate) },
         drafts: drafts.map(({ name }, i) => ({
           name, before: numbersOf(before.changes[i]!), after: numbersOf(after.changes[i]!),
-          people: people[i]!.slice(0, 20).map(({ accounts, before, after }) => ({ ...who(accounts), before, after })),
+          people: people[i]!.map(({ accounts, before, after }) => ({ ...who(accounts), before, after })),
         })),
       };
     },
@@ -106,7 +106,7 @@ const commands: Record<string, { takes: string; least: number; does: string; run
   watch: {
     takes: "<channel/handle> <data.json...>", least: 2, does: "whom to look at next, nearest to this account first",
     async run(own, ...paths) {
-      return watch(factsOf(gather(await read(paths), [ownOf(own!)]))).slice(0, 50)
+      return watch(factsOf(gather(await read(paths), [ownOf(own!)])))
         .map(({ channel, handle, steps, did }) => ({ channel, handle, steps, did }));
     },
   },
@@ -134,8 +134,8 @@ const commands: Record<string, { takes: string; least: number; does: string; run
         },
         waiting: waiting(facts).map(shown),
         // Until answers were seen moving anyone, one place cannot be told from another.
-        places: world.people?.answers ? most(openings(world, accountId(account), others.map(({ id }) => ({ at: now, post: id })), 24)).slice(0, 20) : null,
-        hours: most(openings(world, accountId(account), hoursFrom(now), 24)).slice(0, 5),
+        places: world.people?.answers ? most(openings(world, accountId(account), others.map(({ id }) => ({ at: now, post: id })), 24, 5)) : null,
+        hours: most(openings(world, accountId(account), hoursFrom(now), 24, 5)),
       };
     },
   },

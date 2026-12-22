@@ -9,6 +9,7 @@
 import { lastBefore, saidBy, thereAt, type Facts, type Post, type Said } from "./facts.ts";
 import type { Feature, Given } from "./features.ts";
 import { choose, type Fitted, type Formula } from "./formulas.ts";
+import { FINE } from "./fine.ts";
 import { cameAlong, fitFollow, passOn, type Followers } from "./passing.ts";
 import type { Traits } from "./raw.ts";
 import { byLuck, descend, dot, fitLogistic, fitWeighed, logistic, mean, random, SURE } from "./solve.ts";
@@ -259,7 +260,7 @@ const held = (own: number, seen: number, usual: number, firm: number) => (own + 
 const rate = (times: number, chances: number, usual: number, firm: number) => (times + firm) / (chances + firm / usual);
 
 /** Reads the counts into `x`: first 1, then the traces every world has, then how much someone likes each kind of look. */
-function read(counts: Counts, shape: Shape, usualGap: number, looks: string[], size = BASE_SIZE + looks.length): Float64Array {
+function read(counts: Counts, shape: Shape, usualGap: number, looks: string[], size = BASE_SIZE + looks.length): Float32Array {
   const { words } = counts;
   const pace = rate(counts.reacted, counts.chances, counts.usual, shape.pace);
   const traces: Record<Base, number> = {
@@ -274,7 +275,7 @@ function read(counts: Counts, shape: Shape, usualGap: number, looks: string[], s
     answer: counts.answer,
     gap: counts.gap === null ? 0 : counts.gap - usualGap,
   };
-  const x = new Float64Array(size);
+  const x = new Float32Array(size);
   x[0] = 1;
   for (let i = 0; i < BASE.length; i++) x[i + 1] = traces[BASE[i]!];
   looks.forEach((name, i) => {
@@ -325,7 +326,7 @@ function whoCameFirst({ reactors }: Post): Map<number, number> | null {
  * to who had come by then, or at all if they never came. `told`: what the data
  * tells besides, null where it does not.
  */
-type Row = { at: number; counts: Counts; told: (number | null)[]; before: { times: number; chances: number }[]; hit: number; weight: number };
+type Row = { at: number; of: readonly [post: number, person: number]; counts: Counts; told: (number | null)[]; before: { times: number; chances: number }[]; hit: number; weight: number };
 
 /** All that happened, in the order it did. It is lived through several times over, and only worked out once. */
 type Past = { facts: Facts; from: number; events: { at: number; happen: (memory: Memory, ask: (index: number, met: Encounter) => void) => void }[] };
@@ -381,7 +382,7 @@ function relive({ facts, from, events }: Past, features: Feature[], lasting: Las
           if (other !== post.person && (order.get(other) ?? Infinity) < mine) before.push({ times: times / now, chances: (memory.authors.get(other) ?? 0) / now });
         }
       }
-      here.push({ at: met.at, counts: count(person), told: features.map(({ read }) => read({ ...met.given, person })), hit, weight, before });
+      here.push({ at: met.at, of: [index, person], counts: count(person), told: features.map(({ read }) => read({ ...met.given, person })), hit, weight, before });
     };
     const some = (people: number[], most: number, hit: number) => {
       const sample = Math.min(people.length, most);
@@ -400,10 +401,7 @@ function relive({ facts, from, events }: Past, features: Feature[], lasting: Las
   return memory;
 }
 
-/** Enough to tell one way of reading from another, and enough to settle on what is learned: this many who came, and three times as many who did not. */
-const ENOUGH = 1_500;
-const PLENTY = 20_000;
-/** Every so-manieth row, each standing for those passed over, in the order they happened. */
+/** So many who came, and three times as many who did not, each standing for those passed over, in the order they happened. */
 function thin(rows: Row[], enough: number): Row[] {
   const take = (hit: number, most: number) => {
     const all = rows.filter((row) => row.hit === hit);
@@ -437,8 +435,8 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
   let shape: Shape = { pace: 1, tie: 1, taste: 1, rhythm: 1, looks: 1, habit: Infinity, liking: Infinity, reach: 1 };
   const live = (lasting: Lasting) => {
     const rows: Row[] = [];
-    relive(past, features, lasting, about(ENOUGH), (_, here) => rows.push(...here));
-    return thin(rows, ENOUGH);
+    relive(past, features, lasting, about(FINE.search), (_, here) => rows.push(...here));
+    return thin(rows, FINE.search);
   };
   let rows = live(shape);
   if (!rows.some(({ hit }) => hit)) return null;
@@ -473,7 +471,7 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
     const never = { shape, missed: missed(rows, firmOf()) };
     const tries: { days: number; rows: Row[]; missed: number[]; cost: number }[] = [];
     // The same cases are asked about each time, so that two ways differ by nothing else; past its best it only gets worse.
-    for (let days = span; days > Math.max(1, span / 512); days /= 2) {
+    for (let days = span; days > 1 / 24; days /= 2) {
       const tried = live({ ...never.shape, [what]: days });
       const off = missed(tried, firmOf());
       tries.push({ days, rows: tried, missed: off, cost: total(off) });
@@ -481,15 +479,15 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
     }
     if (tries.length === 0) continue;
     const best = tries.reduce((a, b) => (b.cost < a.cost ? b : a));
-    if (byLuck(never.missed, best.missed) * tries.length < 1 - SURE) {
+    if (byLuck(never.missed, best.missed, rows.map(({ of }) => of[0])) * tries.length < 1 - SURE) {
       [rows, shape] = [best.rows, { ...shape, [what]: best.days }];
       settle();
     }
   }
 
   // --- who comes alone, and who comes along with others
-  const middles = features.map((_, i) => mean(rows.flatMap(({ told }) => told[i] ?? [])));
-  type Read = Row & { x: Float64Array; pull: number };
+  const middles = features.map(({ word }, i) => (word ? 0 : mean(rows.flatMap(({ told }) => told[i] ?? []))));
+  type Read = Row & { x: Float32Array; pull: number };
   const readAll = (rows: Row[]): Read[] => rows.map((row) => {
     const x = read(row.counts, shape, usualGap, looks, prior.length);
     row.told.forEach((value, i) => { if (value !== null) x[prior.length - features.length + i] = value - middles[i]!; });
@@ -498,47 +496,54 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
   const pulled = (row: Read): Read => ({
     ...row, pull: total(row.before.map(({ times, chances }) => pullOf(times, chances, Math.exp(row.x[OFTEN]!), shape))),
   });
-  let known = readAll(rows);
-  const seen = known.some(({ hit, before }) => hit && before.length > 0) && known.some(({ hit, before }) => !hit && before.length > 0);
+  let known: Read[] = [];
+  let seen = false;
   let follow = 0;
   /** Whoever came along would not have come alone, and says nothing about what brings people of their own accord. */
   const apart = (rows: Read[], alone: Fitted) => rows.flatMap((row) => {
     const along = row.hit && follow > 0 ? cameAlong(logistic(alone(row.x)), row.pull, follow) : 0;
     return along === 0 ? [row] : [{ ...row, weight: row.weight * (1 - along) }, { ...row, hit: 0, weight: row.weight * along }];
   });
-  let weights = fitWeighed(known, prior);
+  let weights: ArrayLike<number> = prior;
   const alone: Fitted = (x) => dot(weights, x);
   // By turns: who came along, given what brings people alone; and what brings them alone, given who came along.
   const trials = () => known.map((row) => ({ ...row, alone: logistic(alone(row.x)) }));
-  for (let round = 0; seen && round < 8; round++) {
-    if (round % 4 === 1) {
-      // How pull grows with how often one reacts to someone.
-      const ways = [0, 0.25, 0.5, 0.75, 1, 1.5].map((reach) => {
-        shape = { ...shape, reach };
-        known = known.map(pulled);
-        return { reach, cost: fitFollow(trials()).cost };
-      });
-      shape = { ...shape, reach: ways.reduce((a, b) => (b.cost < a.cost ? b : a)).reach };
-      known = known.map(pulled);
-    }
-    follow = fitFollow(trials()).follow;
+  const tellApart = (rows: Row[]) => {
+    known = readAll(rows);
+    seen = known.some(({ hit, before }) => hit && before.length > 0) && known.some(({ hit, before }) => !hit && before.length > 0);
     weights = fitWeighed(apart(known, alone), prior, weights);
-  }
+    // Until it has settled, or comes no nearer.
+    for (let [before, moved] = [follow || -1, Infinity]; seen; ) {
+      if (before > 0) {
+        // How pull grows with how often one reacts to someone.
+        const reaching = (reach: number) => { shape = { ...shape, reach }; known = known.map(pulled); };
+        const [reach] = descend(([reach]) => { if (reach! < 0) return Infinity; reaching(reach!); return fitFollow(trials()).cost; }, [shape.reach]);
+        reaching(reach!);
+      }
+      follow = fitFollow(trials()).follow;
+      const change = Math.abs(follow - before);
+      if (change <= 0.01 * follow || change >= moved) break;
+      weights = fitWeighed(apart(known, alone), prior, weights);
+      [before, moved] = [follow, change];
+    }
+  };
+  tellApart(rows);
+  // Now that it is known how to read them, and about what to expect, many more are read: all that is kept is learned from these.
+  const whole: Row[] = [];
+  relive(past, features, shape, about(FINE.learn), (_, here) => whole.push(...here));
+  tellApart(thin(whole, FINE.learn));
 
   // --- which formula, on what came last; and what it learns from all that happened
   const { formula, marks } = choose(formulas, apart(known, alone), prior, ({ hit, weight }, p) => weight * offBy(hit, p));
-  const whole: Row[] = [];
-  relive(past, features, shape, about(PLENTY), (_, here) => whole.push(...here));
-  const all = readAll(thin(whole, PLENTY));
-  const learned = formula.fit(apart(all, alone), prior);
+  const learned = formula.fit(apart(known, alone), prior);
   const odds = formula.odds(learned);
 
   // Of each trace: how much likelier someone comes who has as much more of it as people usually differ by.
-  const cases = total(all.map(({ weight }) => weight));
-  const asked = all.filter((_, i) => i % Math.ceil(all.length / 500) === 0);
+  const cases = total(known.map(({ weight }) => weight));
+  const asked = known.filter((_, i) => i % Math.ceil(known.length / FINE.shown) === 0);
   const effects = names.map((_, i) => {
-    const middle = total(all.map(({ x, weight }) => weight * x[i + 1]!)) / cases;
-    const spread = Math.sqrt(total(all.map(({ x, weight }) => weight * (x[i + 1]! - middle) ** 2)) / cases);
+    const middle = total(known.map(({ x, weight }) => weight * x[i + 1]!)) / cases;
+    const spread = Math.sqrt(total(known.map(({ x, weight }) => weight * (x[i + 1]! - middle) ** 2)) / cases);
     return Math.exp(mean(asked.map(({ x }) => {
       const further = x.slice();
       further[i + 1]! += spread;
@@ -549,7 +554,7 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
   // Once more, now that it is known how to read it: how far beyond an ordinary post each one moved the people of its time.
   const lifts = new Map<number, number>();
   const plainOf = ordinary(names, features);
-  const memory = relive(past, features, shape, () => [50, 50], (index, here) => {
+  const memory = relive(past, features, shape, () => [FINE.lift, FINE.lift], (index, here) => {
     if (here.length > 0) lifts.set(index, liftOf(readAll(here).map(({ x, weight }) => ({ weight, alone: logistic(odds(x)), usual: logistic(odds(plainOf(x))) }))));
   });
   return {
@@ -559,7 +564,7 @@ export function fitPeople(facts: Facts, features: Feature[], formulas: Formula[]
 }
 
 /** The same person meeting an ordinary post at an ordinary time: whatever is of the post is taken as it usually is. */
-function ordinary(names: string[], features: Feature[]): (x: Float64Array) => Float64Array {
+function ordinary(names: string[], features: Feature[]): (x: Float32Array) => Float32Array {
   const own = new Set(["often", "tie", "answered", "lately", ...features.filter(({ varies }) => varies === "person" || varies === "author").map(({ name }) => name)]);
   const post = names.flatMap((name, i) => (own.has(name) ? [] : [i + 1]));
   return (x) => {

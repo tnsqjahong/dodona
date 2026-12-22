@@ -91,7 +91,7 @@ test("that people change their minds is found out, and so is that they do not", 
 test("that many say much the same is weighed too, where it was seen to matter", () => {
   const { raw, end } = market({ posts: 900, people: 100 });
   const facts = build(knowable(raw, end));
-  const air = airOf(facts);
+  const air = airOf(facts, [24 * HOUR]);
   const tired = new Map(facts.posts.map(({ id, channel, account, postedAt, text }) => [id, Math.exp(-0.8 * air(channel, account, postedAt!, textVector(text!))[0]!)]));
   const crowded: Raw = { ...raw, observations: raw.observations.map((row) => (row.metric === "views" ? { ...row, value: Math.round(row.value * tired.get(row.post!)!) } : row)) };
   // The day before, everyone else speaks of the same, or of something else.

@@ -2,6 +2,7 @@
 // it lies close together. That everyone reacts to a famous account now and then
 // says little; that someone does so three times as often as others says much.
 import type { Facts } from "./facts.ts";
+import { FINE } from "./fine.ts";
 import { countTail, striking } from "./solve.ts";
 import { stepsFromCompany } from "./watch.ts";
 
@@ -59,7 +60,7 @@ function settle(n: number, ties: Map2D["ties"]): { x: number; y: number }[] {
   const rest = 1 / Math.sqrt(Math.max(n, 1));
   // A sunflower to start from: evenly spread, no two in one place.
   const at = Array.from({ length: n }, (_, i) => ({ x: Math.sqrt(i / n) * Math.cos(i * 2.399963), y: Math.sqrt(i / n) * Math.sin(i * 2.399963) }));
-  const rounds = 200;
+  const rounds = FINE.rest;
   for (let round = 0; round < rounds; round++) {
     const push = at.map(() => ({ x: 0, y: 0 }));
     for (let i = 0; i < n; i++) {

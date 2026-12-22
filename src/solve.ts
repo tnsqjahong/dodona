@@ -105,7 +105,8 @@ export function countTail(count: number, expected: number, seen = 1e9): number {
 export const logistic = (x: number) => 1 / (1 + Math.exp(-x));
 export const logit = (p: number) => Math.log(p / (1 - p));
 
-type Case = { x: ArrayLike<number>; hit: number; weight: number };
+/** `of`: what this belongs to, the same post or the same person: those share their luck. */
+type Case = { x: ArrayLike<number>; hit: number; weight: number; of?: readonly number[] };
 
 /**
  * The weights of a logistic curve, by Newton steps. Each weight but the first
@@ -115,6 +116,7 @@ type Case = { x: ArrayLike<number>; hit: number; weight: number };
  */
 function newton(rows: Case[], prior: number[], spread: ArrayLike<number>, start: ArrayLike<number>): { weights: Float64Array; curve: Float64Array } {
   const size = prior.length;
+  const filled = new Int32Array(size);
   const at = (weights: Float64Array) => {
     // The less likely what happened is with these weights, the more it costs.
     let cost = (1e-6 * weights[0]! ** 2) / 2;
@@ -134,12 +136,13 @@ function newton(rows: Case[], prior: number[], spread: ArrayLike<number>, start:
       const against = hit ? -log : log;
       cost += weight * (against > 30 ? against : Math.log1p(Math.exp(against)));
       const [off, sharp] = [weight * (hit - p), weight * p * (1 - p)];
-      for (let i = 0; i < size; i++) {
-        const value = x[i]!;
-        if (value === 0) continue;
-        slope[i]! += off * value;
-        const scaled = sharp * value;
-        for (let j = 0; j <= i; j++) curve[i * size + j]! += scaled * x[j]!;
+      let n = 0;
+      for (let i = 0; i < size; i++) if (x[i] !== 0) filled[n++] = i;
+      for (let a = 0; a < n; a++) {
+        const i = filled[a]!;
+        slope[i]! += off * x[i]!;
+        const scaled = sharp * x[i]!;
+        for (let b = 0; b <= a; b++) curve[i * size + filled[b]!]! += scaled * x[filled[b]!]!;
       }
     }
     return { weights, cost, slope, factor: cholesky(curve, size) };
@@ -166,29 +169,74 @@ export const fitLogistic = (rows: Case[], prior: number[], start: ArrayLike<numb
  * The same, where the data also says how far each weight may go: as far as it
  * goes beyond what chance alone would make of it, and nowhere if not (the
  * spread that makes what was seen likeliest). A trace that says nothing falls
- * silent instead of adding noise.
+ * silent instead of adding noise. A hundred people before one post are not a
+ * hundred proofs of what the post is like: how much luck they share is worked
+ * out too, and what was seen with few posts or people is believed that much less.
  */
 export function fitWeighed(rows: Case[], prior: number[], start: ArrayLike<number> = prior): Float64Array {
   const size = prior.length;
   const NOWHERE = 1e-8;
-  let spread = prior.map(() => 1);
+  let spread = Float64Array.from(prior, () => 1);
   let { weights, curve } = newton(rows, prior, spread, start);
-  for (let round = 0; round < 6; round++) {
+  let [silent, moved] = [0, Infinity];
+  for (;;) {
+    const shared = sharedLuck(rows, weights);
     spread = spread.map((far, i) => {
-      if (i === 0 || far === NOWHERE) return far;
+      if (i === 0 || far <= NOWHERE) return far;
       const unit = new Float64Array(size);
       unit[i] = 1;
       const unsure = solve(curve, size, unit)[i]!;
       // What the data alone would say, and how unsure of it.
       const noise = 1 / Math.max(1 / unsure - 1 / far, 1e-12);
       const alone = ((weights[i]! - prior[i]!) * (far + noise)) / far;
-      return Math.max(alone * alone - noise, NOWHERE);
+      return Math.max((alone * alone) / shared[i]! - noise, NOWHERE);
     });
     const before = weights;
     ({ weights, curve } = newton(rows, prior, spread, weights));
-    if (weights.every((value, i) => Math.abs(value - before[i]!) < 1e-3)) break;
+    // Until it has settled, or comes no nearer.
+    const [quiet, change] = [spread.filter((far) => far <= NOWHERE).length, Math.max(...weights.map((value, i) => Math.abs(value - before[i]!)))];
+    if (change < 1e-3 || (quiet === silent && change >= moved)) return weights;
+    [silent, moved] = [quiet, change];
   }
-  return weights;
+}
+
+/**
+ * For each weight, how many times more unsure it is than if every case were a
+ * proof of its own: cases that stand for several count once, and those of one
+ * post, or of one person, lean the same way by as much as is seen (a random
+ * effect, its size by the method of moments).
+ */
+function sharedLuck(rows: Case[], weights: Float64Array): Float64Array {
+  const size = weights.length;
+  const [sharp, spread] = [new Float64Array(size), new Float64Array(size)];
+  const kinds = rows[0]?.of?.length ?? 0;
+  const bundles = Array.from({ length: kinds }, () => new Map<number, { lean: number; own: number; sharp: number; x: Float64Array }>());
+  for (const { x, hit, weight, of } of rows) {
+    const p = logistic(dot(weights, x));
+    const [off, bend] = [weight * (hit - p), weight * p * (1 - p)];
+    const mine = bundles.map((each, kind) => {
+      const id = of![kind]!;
+      if (!each.has(id)) each.set(id, { lean: 0, own: 0, sharp: 0, x: new Float64Array(size) });
+      const bundle = each.get(id)!;
+      bundle.lean += off; bundle.own += off * off; bundle.sharp += bend;
+      return bundle.x;
+    });
+    for (let i = 0; i < size; i++) {
+      const value = x[i]!;
+      if (value === 0) continue;
+      sharp[i]! += bend * value * value;
+      spread[i]! += off * off * value * value;
+      for (const sums of mine) sums[i]! += bend * value;
+    }
+  }
+  for (const each of bundles) {
+    let [together, all] = [0, 0];
+    for (const { lean, own, sharp } of each.values()) { together += lean * lean - own; all += sharp * sharp; }
+    const luck = Math.max(0, together / (all || 1));
+    for (const { x } of each.values()) x.forEach((value, i) => (spread[i]! += luck * value * value));
+  }
+  // Never surer than if every case were a proof of its own: less is chance, and most of all where little was seen.
+  return spread.map((value, i) => Math.max(value / (sharp[i]! || 1), 1));
 }
 
 /**
@@ -207,6 +255,19 @@ export const WIDE = (() => {
   return low;
 })();
 
+/** How likely something is further off than `far` to one side, where its spread is one of these, each as likely as the next. */
+export const beyond = (spreads: ArrayLike<number>, far: number): number => mean(Array.from(spreads, (spread) => tail(far / spread)));
+/** How far to either side it lies as often as `SURE` says. */
+export function within(spreads: ArrayLike<number>): number {
+  let [low, high] = [0, WIDE * Math.max(...Array.from(spreads))];
+  while (high - low > 1e-4 * high) {
+    const far = (low + high) / 2;
+    if (2 * beyond(spreads, far) > 1 - SURE) low = far;
+    else high = far;
+  }
+  return high;
+}
+
 /**
  * Of many findings some look striking by luck alone. This keeps as many of the
  * least likely as can be kept with no more than `1 - SURE` of them being luck
@@ -220,15 +281,14 @@ export function striking<T extends { luck: number }>(rows: T[]): T[] {
 
 /**
  * How likely luck alone would make one way of foretelling look so much better
- * than another, going by how far each was off case by case (Vuong).
+ * than another, going by how far each was off case by case (Vuong). `of`: what
+ * each case belongs to; those of one post are right or wrong together.
  */
-export function byLuck(before: ArrayLike<number>, after: ArrayLike<number>): number {
+export function byLuck(before: ArrayLike<number>, after: ArrayLike<number>, of: ArrayLike<number>): number {
+  const better = new Map<number, number>();
+  for (let i = 0; i < before.length; i++) better.set(of[i]!, (better.get(of[i]!) ?? 0) + before[i]! - after[i]!);
   let [gain, spread] = [0, 0];
-  for (let i = 0; i < before.length; i++) {
-    const better = before[i]! - after[i]!;
-    gain += better;
-    spread += better * better;
-  }
+  for (const each of better.values()) { gain += each; spread += each * each; }
   return spread === 0 ? 1 : tail(gain / Math.sqrt(spread));
 }
 
@@ -236,7 +296,7 @@ export function byLuck(before: ArrayLike<number>, after: ArrayLike<number>): num
 export function someOf<T>(groups: T[][], enough: number): T[] {
   let most = Math.max(...groups.map((group) => group.length), 0);
   const left = () => groups.reduce((sum, group) => sum + Math.min(group.length, most), 0);
-  while (left() > enough && most > 20) most = Math.floor(most / 2);
+  while (left() > enough && most > groups.length) most = Math.floor(most / 2);
   const every = Math.max(1, Math.ceil(left() / enough));
   return groups.filter((_, i) => i % every === 0).flatMap((group) => group.slice(-most));
 }

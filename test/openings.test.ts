@@ -63,12 +63,12 @@ test("where and when to act: the full post before the empty one, and every hour 
   assert.ok(world.people!.answers);
   const crowd = (id: string) => raw.interactions.filter(({ post }) => post === id).length;
   const recent = raw.posts.filter(({ author, replyTo }) => author !== "author-3" && replyTo === null).slice(-60);
-  const places = openings(world, "author-3", recent.map(({ id }) => ({ at: end, post: id })), 24).toSorted((a, b) => b.named - a.named);
+  const places = openings(world, "author-3", recent.map(({ id }) => ({ at: end, post: id })), 24, 5).toSorted((a, b) => b.named - a.named);
   const mean = (rows: typeof places) => rows.reduce((sum, { post }) => sum + crowd(post!), 0) / rows.length;
   assert.ok(mean(places.slice(0, 10)) > 2 * mean(places.slice(-10)), `${mean(places.slice(0, 10))} against ${mean(places.slice(-10))}`);
   assert.ok(places.every(({ named, fresh }) => fresh >= 0 && fresh <= named));
 
-  const day = openings(world, "author-3", hoursFrom(end), 24);
+  const day = openings(world, "author-3", hoursFrom(end), 24, 5);
   assert.equal(new Set(day.map(({ at }) => new Date(at).getUTCHours())).size, 24);
   assert.ok(Math.max(...day.map(({ named }) => named)) > Math.min(...day.map(({ named }) => named)));
 });

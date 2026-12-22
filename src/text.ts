@@ -1,7 +1,15 @@
 // Words as numbers: one function for collected posts and for drafts alike.
 // Letter runs rather than words, so it works the same in any language.
 
-export const TEXT_SIZE = 128;
+import { FINE } from "./fine.ts";
+
+export const TEXT_SIZE = FINE.text;
+
+export function hashOf(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return hash ^ (hash >>> 15);
+}
 
 export function textVector(text: string): Float64Array {
   const letters = [...` ${text.toLowerCase().replace(/https?:\/\/\S+/g, " \u0001 ").replace(/\s+/g, " ").trim()} `];
@@ -14,9 +22,7 @@ export function textVector(text: string): Float64Array {
   }
   const vector = new Float64Array(TEXT_SIZE);
   for (const [run, count] of counts) {
-    let hash = 2166136261;
-    for (let i = 0; i < run.length; i++) hash = Math.imul(hash ^ run.charCodeAt(i), 16777619);
-    hash ^= hash >>> 15;
+    const hash = hashOf(run);
     vector[(hash >>> 1) % TEXT_SIZE]! += (hash & 1 ? 1 : -1) * Math.log1p(count);
   }
   const length = Math.hypot(...vector);

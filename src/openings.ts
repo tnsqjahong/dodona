@@ -4,8 +4,8 @@ import type { Facts, Post } from "./facts.ts";
 import { asker } from "./later.ts";
 import { followersAt } from "./people.ts";
 import type { Followers } from "./passing.ts";
-import { countTail, striking, tail, WIDE } from "./solve.ts";
-import { outlook, type Change, type Mover, type Range, type World } from "./world.ts";
+import { beyond, countTail, striking } from "./solve.ts";
+import { outlook, rangeOf, type Change, type Mover, type Range, type World } from "./world.ts";
 
 const HOUR = 3_600_000;
 const companyOf = ({ accounts }: Facts) => new Set(accounts.filter(({ company }) => company).map(({ person }) => person));
@@ -48,11 +48,8 @@ export function newsSince(before: World, facts: Facts): News {
     if (post.postedAt === null) continue;
     const asked = ask(post as Post & { postedAt: number });
     if (!asked) continue;
-    for (const { metric, mean, wide, actual } of asked.numbers) {
-      const at = (side: number) => Math.max(0, Math.expm1(mean + side * WIDE * wide));
-      numbers.push({
-        post: post.id, metric, foretold: { low: at(-1), middle: at(0), high: at(1) }, actual: Math.expm1(actual), luck: tail((actual - mean) / wide),
-      });
+    for (const { metric, mean, spreads, actual } of asked.numbers) {
+      numbers.push({ post: post.id, metric, foretold: rangeOf(mean, spreads), actual: Math.expm1(actual), luck: beyond(spreads, actual - mean) });
     }
     // Where nobody was seen reacting, it is not known that nobody did.
     if (!asked.likely?.length || post.reactors.size === 0) continue;
@@ -97,11 +94,12 @@ export type Opening = {
   named: number;
   fresh: number;
   numbers: Change["numbers"];
+  /** The likeliest of them. */
   people: Pick<Mover, "accounts" | "chance" | "why">[];
 };
 
-/** What one more post by this account would do, its words left open: at each of these times, or as an answer to each of these posts. */
-export function openings(world: World, account: string, where: { at: number; post: string | null }[], hours: number): Opening[] {
+/** What one more post by this account would do, its words left open: at each of these times, or as an answer to each of these posts. `most`: how many of those expected to name. */
+export function openings(world: World, account: string, where: { at: number; post: string | null }[], hours: number, most: number): Opening[] {
   const met = firstMet(world.facts);
   // The same people, as far as anyone has looked: who comes along with whom is the same for all of these.
   const actor = world.facts.accounts.find(({ id }) => id === account);
@@ -112,7 +110,7 @@ export function openings(world: World, account: string, where: { at: number; pos
       post, at, numbers,
       named: likely.reduce((sum, { chance }) => sum + chance, 0),
       fresh: likely.reduce((sum, { person, chance }) => sum + (met.has(person) ? 0 : chance), 0),
-      people: likely.slice(0, 5).map(({ person, chance, why }) => ({
+      people: likely.slice(0, most).map(({ person, chance, why }) => ({
         accounts: world.facts.people[person]!.accounts.map((i) => world.facts.accounts[i]!.id), chance, why: why(),
       })),
     };

@@ -1,6 +1,7 @@
 // People as someone reads them: what they did, and apart from it what is guessed.
 import type { Facts } from "./facts.ts";
 import { paceAgainstUsual } from "./people.ts";
+import { SURE } from "./solve.ts";
 import type { World } from "./world.ts";
 
 type Name = { id: string; channel: string; handle: string };
@@ -60,7 +61,8 @@ export function whoIs({ facts, people }: World, account: string): Portrait | nul
   const self = people?.memory.selves.get(found.person);
   const pace = [...(self?.channels.keys() ?? [])].map((channel) => ({ channel, times: paceAgainstUsual(people!, found.person, channel) }));
   const [x, y] = self?.day ?? [0, 0];
-  const steady = self && Math.hypot(x, y) / self.active > 0.5 && facts.people[found.person]!.reactedTo.length + posts.length > 1;
+  // Whether they keep to an hour more than luck would have it, were they there at any hour alike (Rayleigh).
+  const steady = self && self.active > 0 && Math.exp(-(x * x + y * y) / self.active) < 1 - SURE;
   return {
     accounts: named(facts, found.person),
     facts: {

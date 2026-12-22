@@ -2,10 +2,11 @@
 // not seen, and marked against what then happened. Always next to the simplest
 // guess that needs no world.
 import { build, type Post } from "./facts.ts";
+import { FINE } from "./fine.ts";
 import { asker } from "./later.ts";
 import { learned } from "./people.ts";
 import { knowable, type Raw } from "./raw.ts";
-import { mean, someOf, WIDE } from "./solve.ts";
+import { beyond, mean, someOf, SURE } from "./solve.ts";
 import { ageOf } from "./totals.ts";
 import { estimate } from "./world.ts";
 
@@ -15,7 +16,7 @@ export type Marks = {
    * `guess`: those who react most often. `expected` and `came`: known people per post.
    */
   who: { posts: number; world: number; guess: number; expected: number; came: number };
-  /** Typical multiple between forecast and actual. `guess`: the account's usual number, brought to the same age. */
+  /** Typical multiple between forecast and actual. `guess`: the account's usual number, or the channel's for an account never seen with one, brought to the same age. */
   numbers: { channel: string; metric: string; posts: number; world: number; guess: number; inRange: number }[];
   /** Of two posts by one account, how often the larger was named. A coin gets 0.5. */
   pairs: { channel: string; metric: string; pairs: number; world: number }[];
@@ -30,9 +31,6 @@ type Rows = {
   pairs: { channel: string; metric: string; right: number }[];
 };
 
-/** Posts asked about in each stretch of time. */
-const ENOUGH = 300;
-
 const median = (values: number[]) => {
   const sorted = values.toSorted((a, b) => a - b);
   const half = sorted.length >> 1;
@@ -45,7 +43,10 @@ export function score(raw: Raw, parts = 5): Score {
   const dated = all.posts.filter((post): post is Post & { postedAt: number } => post.postedAt !== null)
     .sort((a, b) => a.seenAt - b.seenAt);
   const stretches: (Rows & { from: string; learned: ReturnType<typeof learned> | null })[] = [];
-  const into = <T>(map: Map<string, T[]>, key: string, value: T) => map.set(key, [...(map.get(key) ?? []), value]);
+  const into = <T>(map: Map<string, T[]>, key: string, value: T) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(value);
+  };
 
   for (let part = 1; part < parts; part++) {
     const [from, to] = [Math.floor((part * dated.length) / parts), Math.floor(((part + 1) * dated.length) / parts)];
@@ -62,13 +63,21 @@ export function score(raw: Raw, parts = 5): Score {
       if (post.postedAt === null) continue;
       for (const [metric, readings] of post.numbers) {
         const { at, value } = readings.at(-1)!;
-        into(usual, `${post.account} ${metric}`, { y: Math.log1p(value), age: ageOf(at, post.postedAt) });
+        const seen = { y: Math.log1p(value), age: ageOf(at, post.postedAt) };
+        into(usual, JSON.stringify([post.account, metric]), seen);
+        into(usual, JSON.stringify([post.channel, metric]), seen);
       }
     }
+    // What is usual, as if read an hour after posting; how a number grows is the same for all of one kind.
+    const levels = new Map<string, number>();
+    const level = (key: string, growth: number) => {
+      if (!levels.has(key)) levels.set(key, median(usual.get(key)!.map(({ y, age }) => y - growth * age)));
+      return levels.get(key)!;
+    };
     const asked = new Map<string, { metric: string; at: number; expected: number; actual: number }[]>();
 
     // Enough of them to tell; each account's last ones in a row, so that one can be held against the next.
-    const some = new Set(someOf([...Map.groupBy(dated.slice(from, to), ({ account }) => account).values()], ENOUGH));
+    const some = new Set(someOf([...Map.groupBy(dated.slice(from, to), ({ account }) => account).values()], FINE.marks));
     for (const post of dated.slice(from, to).filter((post) => some.has(post))) {
       const answer = ask(post);
       if (!answer) continue;
@@ -86,13 +95,12 @@ export function score(raw: Raw, parts = 5): Score {
           guess: found(often.map(({ person }) => person)),
         });
       }
-      for (const { metric, age, mean: expected, wide, actual, growth } of answer.numbers) {
-        const own = usual.get(`${account} ${metric}`);
-        if (!own) continue;
-        const guess = median(own.map((past) => past.y + growth * (age - past.age)));
+      for (const { metric, age, mean: expected, spreads, actual, growth } of answer.numbers) {
+        const mine = JSON.stringify([account, metric]);
+        const guess = growth * age + level(usual.has(mine) ? mine : JSON.stringify([post.channel, metric]), growth);
         numbers.push({
           channel: post.channel, metric, world: Math.abs(actual - expected), guess: Math.abs(actual - guess),
-          inside: Math.abs(actual - expected) <= WIDE * wide,
+          inside: 2 * beyond(spreads, Math.abs(actual - expected)) >= 1 - SURE,
         });
         // Two posts are compared as if read at the same age.
         const aged = growth * age;

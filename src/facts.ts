@@ -182,3 +182,12 @@ export function saidBy(facts: Facts): Map<number, Said[]> {
 }
 
 export const lastBefore = (said: Said[] | undefined, time: number): Said | null => said?.findLast(({ at }) => at < time) ?? null;
+
+/** Times to look back over, from an hour to as long as anything was seen, each four times the one before. Which of them matters is for the data to say. */
+export function spansOf({ posts }: Facts): number[] {
+  const times = posts.flatMap(({ postedAt }) => postedAt ?? []);
+  const whole = times.reduce((last, time) => Math.max(last, time), -Infinity) - times.reduce((first, time) => Math.min(first, time), Infinity);
+  const spans: number[] = [];
+  for (let span = 3_600_000; span <= whole; span *= 4) spans.push(span);
+  return spans;
+}
