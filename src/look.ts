@@ -1,0 +1,81 @@
+// People as someone reads them: what they did, and apart from it what is guessed.
+import type { Facts } from "./facts.ts";
+import type { World } from "./world.ts";
+
+type Name = { id: string; channel: string; handle: string };
+export type Listed = { accounts: Name[]; company: boolean; posts: number; reactions: number; reactedToThem: number; lastSeen: string | null };
+
+const byPost = (facts: Facts) => (a: number, b: number) => (facts.posts[b]!.postedAt ?? 0) - (facts.posts[a]!.postedAt ?? 0);
+const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
+const named = (facts: Facts, person: number): Name[] =>
+  facts.people[person]!.accounts.map((i) => facts.accounts[i]!)
+    .map(({ id, channel, handle }) => ({ id, channel, handle }));
+
+/** Everyone, those who do most first. */
+export function peopleIn(facts: Facts): Listed[] {
+  return facts.people.map(({ accounts, posts, reactedTo }, person) => ({
+    accounts: named(facts, person),
+    company: accounts.some((i) => facts.accounts[i]!.company),
+    posts: posts.length,
+    reactions: reactedTo.length,
+    reactedToThem: posts.reduce((sum, post) => sum + facts.posts[post]!.reactors.size, 0),
+    lastSeen: iso([...posts, ...reactedTo].reduce<number | null>((last, post) => {
+      const at = facts.posts[post]!.postedAt;
+      return at !== null && (last === null || at > last) ? at : last;
+    }, null)),
+  }))
+    .sort((a, b) => b.posts + b.reactions - a.posts - a.reactions || a.accounts[0]!.handle.localeCompare(b.accounts[0]!.handle));
+}
+
+export type Portrait = {
+  accounts: Name[];
+  facts: {
+    posts: { id: string; at: string | null; text: string | null; channel: string; reactors: number }[];
+    reactedTo: { id: string; at: string | null; text: string | null; author: Name; kinds: string[] }[];
+    /** Who they answer or like, and who answers or likes them. */
+    ties: { person: Name; theirs: number; back: number }[];
+  };
+  guesses: {
+    /** Channel -> how many times as often as the usual person they react. */
+    pace: { channel: string; times: number }[];
+    /** Hour of the day (UTC) around which they are active; null when spread out or unseen. */
+    hour: number | null;
+  };
+};
+
+export function whoIs({ facts, people }: World, account: string): Portrait | null {
+  const found = facts.accounts.find(({ id }) => id === account);
+  if (!found || found.person < 0) return null;
+  const { posts, reactedTo } = facts.people[found.person]!;
+  const name = (person: number) => named(facts, person)[0]!;
+  const ties = new Map<number, { theirs: number; back: number }>();
+  const tie = (person: number, side: "theirs" | "back") => {
+    if (!ties.has(person)) ties.set(person, { theirs: 0, back: 0 });
+    ties.get(person)![side] += 1;
+  };
+  for (const post of reactedTo) tie(facts.posts[post]!.person, "theirs");
+  for (const post of posts) for (const person of facts.posts[post]!.reactors.keys()) tie(person, "back");
+
+  const self = people?.memory.selves.get(found.person);
+  const pace = [...(self?.channels ?? [])].flatMap(([channel, { since, reacted }]) => {
+    const place = people!.memory.channels.get(channel)!;
+    const usual = (place.reactions + 1) / ((place.posts + 1) * place.people.size);
+    return [{ channel, times: (reacted + 1) / (place.posts - since + 1 / usual) / usual }];
+  });
+  const [x, y] = self?.clock ?? [0, 0];
+  const steady = self && self.active > 1 && Math.hypot(x, y) / self.active > 0.5;
+  return {
+    accounts: named(facts, found.person),
+    facts: {
+      posts: posts.toSorted(byPost(facts)).map((i) => facts.posts[i]!).map(({ id, postedAt, text, channel, reactors }) =>
+        ({ id, at: iso(postedAt), text, channel, reactors: reactors.size })),
+      reactedTo: reactedTo.toSorted(byPost(facts)).map((i) => {
+        const { id, text, person, reactors } = facts.posts[i]!;
+        const { kinds, at } = reactors.get(found.person)!;
+        return { id, at: iso(at), text, author: name(person), kinds: [...kinds] };
+      }),
+      ties: [...ties].map(([person, counts]) => ({ person: name(person), ...counts })).sort((a, b) => b.theirs + b.back - a.theirs - a.back || a.person.handle.localeCompare(b.person.handle)),
+    },
+    guesses: { pace, hour: steady ? Math.round(((Math.atan2(y, x) / (2 * Math.PI)) * 24 + 24) % 24) % 24 : null },
+  };
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env*
+.omc/
+
+# Collected people never enter the repository.
+data/
+*.db
+*.batch.json
