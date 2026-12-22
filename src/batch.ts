@@ -8,11 +8,15 @@ const instant = z.iso.datetime({ offset: true });
 
 const AccountRef = z.strictObject({ channel: label, handle: label });
 
+/** Anything else that was seen, under any name: a number or a word. */
+export const Traits = z.record(label, z.union([z.number(), label]));
+
 // Every field is written out. Null says there is none or it could not be seen.
 const Content = z.strictObject({
   posted_at: instant.nullable(),
   text: words.nullable(),
   format: label.nullable(),
+  traits: Traits.optional(),
   reply_to: label.nullable(),
   quote_of: label.nullable(),
 });
@@ -27,6 +31,7 @@ const Post = z.strictObject({
 
 const PostTarget = z.strictObject({ post: label });
 const AccountTarget = z.strictObject({ account: AccountRef });
+const WorldTarget = z.strictObject({ world: z.literal(true) });
 const ProductTarget = z.strictObject({ product: label });
 
 const Interaction = z.strictObject({
@@ -38,12 +43,11 @@ const Interaction = z.strictObject({
   observed_at: instant,
 });
 
-const Observation = z.strictObject({
-  target: z.union([PostTarget, AccountTarget]),
-  metric: label,
-  value: z.number().min(0),
-  observed_at: instant,
-});
+// What comes of a post only grows from nothing; of accounts and of the world at large anything can be seen.
+const Observation = z.union([
+  z.strictObject({ target: PostTarget, metric: label, value: z.number().min(0), observed_at: instant }),
+  z.strictObject({ target: z.union([AccountTarget, WorldTarget]), metric: label, value: z.union([z.number(), label]), observed_at: instant }),
+]);
 
 const Batch = z
   .strictObject({
@@ -63,7 +67,7 @@ const Batch = z
       listed.add(seen);
     };
     const who = ({ channel, handle }: AccountRef) => [channel, handle];
-    const what = (target: z.infer<typeof Interaction>["target"]) =>
+    const what = (target: z.infer<typeof Interaction>["target"] | z.infer<typeof Observation>["target"]) =>
       "account" in target ? who(target.account) : target;
     const moment = (at: string | null) => at && Date.parse(at);
 

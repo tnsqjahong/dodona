@@ -1,0 +1,83 @@
+// Whatever the data tells of posts, people and the world becomes a variable, by
+// whatever name it came. Nothing here knows what any of it means: whether it
+// matters, and how much, is for the data to say.
+import type { Facts, Seen } from "./facts.ts";
+import type { Traits } from "./raw.ts";
+
+const DAY = 86_400_000;
+
+/** A post, or a draft, and someone who may meet it; `person` is null when it is about the post alone. */
+export type Given = { at: number; channel: string; account: number; format: string | null; traits: Traits; person: number | null };
+/**
+ * One thing that may matter. `read` answers null where it was not seen.
+ * `varies`: from person to person, from post to post, or from both to both.
+ */
+export type Feature = { name: string; varies: "person" | "post" | "author" | "both"; read: (given: Given) => number | null };
+
+/** Sizes differ by multiples, and some things fall below zero. */
+const scaled = (value: number) => Math.asinh(value);
+/** What was seen last by then, or first after it: that something was looked at late does not make it new. */
+const near = <T extends { at: number }>(readings: T[] | undefined, at: number): T | null => readings?.findLast((reading) => reading.at <= at) ?? readings?.[0] ?? null;
+
+/** Words worth a variable of their own: common enough to learn from, and not so many as to drown the rest. */
+const COMMON = 12;
+const RARE = 5;
+function common(words: string[]): string[] {
+  const times = new Map<string, number>();
+  for (const word of words) times.set(word, (times.get(word) ?? 0) + 1);
+  return [...times].filter(([, n]) => n >= RARE && n < words.length).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, COMMON).map(([word]) => word);
+}
+
+const is = (word: string | null | undefined, wanted: string) => (word == null ? null : word === wanted ? 1 : 0);
+
+export function featuresIn(facts: Facts): Feature[] {
+  const features: Feature[] = [];
+  const add = (name: string, varies: Feature["varies"], read: Feature["read"]) => features.push({ name, varies, read });
+  const { accounts, posts, people, world } = facts;
+
+  // Of the post itself: its format and whatever else was told of it.
+  const looks = posts.map(({ format, traits }) => ({ ...traits, ...(format !== null && { format }) }) as Traits);
+  const look = ({ format, traits }: Given, name: string) => (name === "format" ? format : traits[name]) ?? null;
+  for (const name of new Set(looks.flatMap((traits) => Object.keys(traits)))) {
+    const values = looks.flatMap((traits) => traits[name] ?? []);
+    if (values.some((value) => typeof value === "number")) add(`post ${name}`, "post", (given) => { const value = look(given, name); return typeof value === "number" ? scaled(value) : null; });
+    for (const word of common(values.filter((value) => typeof value === "string"))) add(`post ${name}: ${word}`, "post", (given) => is(look(given, name) as string | null, word));
+  }
+
+  // Of whoever writes, and of whoever may react: the latter on this channel if they are there, else anywhere.
+  const inOrder = new Map<string, Seen[]>();
+  const seenOf = ({ person, channel }: Given): Seen[] => {
+    const key = `${person} ${channel}`;
+    if (!inOrder.has(key)) inOrder.set(key, people[person!]!.accounts.map((i) => accounts[i]!).sort((a, b) => Number(b.channel === channel) - Number(a.channel === channel)));
+    return inOrder.get(key)!;
+  };
+  const known = (kind: keyof Seen) => new Set(accounts.flatMap((account) => [...account[kind].keys()]));
+  for (const name of known("numbers")) {
+    add(`author ${name}`, "author", ({ account, at }) => { const seen = near(accounts[account]!.numbers.get(name), at); return seen && scaled(seen.value); });
+    add(`person ${name}`, "person", (given) => { const seen = seenOf(given).map(({ numbers }) => near(numbers.get(name), given.at)).find(Boolean); return seen ? scaled(seen.value) : null; });
+  }
+  for (const name of known("words")) {
+    const author = ({ account, at }: Given) => near(accounts[account]!.words.get(name), at)?.value ?? null;
+    const person = (given: Given) => seenOf(given).map(({ words }) => near(words.get(name), given.at)?.value).find(Boolean) ?? null;
+    const values = accounts.flatMap(({ words }) => words.get(name)?.at(-1)?.value ?? []);
+    for (const word of common(values)) {
+      add(`author ${name}: ${word}`, "author", (given) => is(author(given), word));
+      add(`person ${name}: ${word}`, "person", (given) => is(person(given), word));
+    }
+    add(`person and author: same ${name}`, "person", (given) => { const theirs = author(given); return theirs === null ? null : is(person(given), theirs); });
+    if (looks.some((traits) => typeof traits[name] === "string")) {
+      add(`person and post: same ${name}`, "both", (given) => { const its = look(given, name); return typeof its === "string" ? is(person(given), its) : null; });
+    }
+  }
+
+  // Of the world at large: how it stands, and how it moved since the day before.
+  for (const [name, readings] of world.numbers) {
+    const then = (at: number) => { const seen = readings.findLast((reading) => reading.at <= at); return seen ? scaled(seen.value) : null; };
+    add(`world ${name}`, "post", ({ at }) => then(at));
+    add(`world ${name}: change`, "post", ({ at }) => { const [now, before] = [then(at), then(at - DAY)]; return now === null || before === null ? null : now - before; });
+  }
+  for (const [name, readings] of world.words) {
+    for (const word of common(readings.map(({ value }) => value))) add(`world ${name}: ${word}`, "post", ({ at }) => is(readings.findLast((reading) => reading.at <= at)?.value, word));
+  }
+  return features;
+}

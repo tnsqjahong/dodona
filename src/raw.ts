@@ -1,6 +1,9 @@
 // Raw facts as values, and the one place that decides what was known when.
 // Times are milliseconds.
 
+/** Whatever else is known of a post before anyone meets it, by any name: a number or a word. */
+export type Traits = Record<string, number | string>;
+
 /** `company`: the company speaks from it. */
 export type RawAccount = { id: string; channel: string; handle: string; company: boolean };
 export type RawPost = {
@@ -12,6 +15,7 @@ export type RawPost = {
   postedAt: number | null;
   text: string | null;
   format: string | null;
+  traits?: Traits;
   replyTo: string | null;
   quoteOf: string | null;
 };
@@ -25,6 +29,7 @@ export type RawInteraction = {
   at: number | null;
   observedAt: number;
 };
+/** A number about a post, an account, or, where both are null, the world at large. */
 export type RawObservation = {
   post: string | null;
   account: string | null;
@@ -32,12 +37,17 @@ export type RawObservation = {
   value: number;
   observedAt: number;
 };
+/** A word about an account or, where that is null, the world at large. */
+export type RawWord = { account: string | null; name: string; value: string; observedAt: number };
 
 export type Raw = {
   accounts: RawAccount[];
   posts: RawPost[];
   interactions: RawInteraction[];
   observations: RawObservation[];
+  words?: RawWord[];
+  /** Posts nobody has looked at since they appeared, so that nothing is known of what came of them, not even that nothing did. */
+  unwatched?: ReadonlySet<string>;
 };
 
 declare const known: unique symbol;
@@ -52,8 +62,10 @@ export function knowable(raw: Raw, at: number): RawAt {
     posts: raw.posts.filter(seen).map((post) =>
       post.readAt !== null && post.readAt <= at
         ? post
-        : { ...post, readAt: null, postedAt: null, text: null, format: null, replyTo: null, quoteOf: null }),
+        : { ...post, readAt: null, postedAt: null, text: null, format: null, traits: undefined, replyTo: null, quoteOf: null }),
     interactions: raw.interactions.filter(seen),
     observations: raw.observations.filter(seen),
+    words: raw.words?.filter(seen),
+    unwatched: raw.unwatched,
   } as RawAt;
 }

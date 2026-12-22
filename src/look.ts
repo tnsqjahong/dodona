@@ -1,5 +1,6 @@
 // People as someone reads them: what they did, and apart from it what is guessed.
 import type { Facts } from "./facts.ts";
+import { paceAgainstUsual } from "./people.ts";
 import type { World } from "./world.ts";
 
 type Name = { id: string; channel: string; handle: string };
@@ -57,13 +58,9 @@ export function whoIs({ facts, people }: World, account: string): Portrait | nul
   for (const post of posts) for (const person of facts.posts[post]!.reactors.keys()) tie(person, "back");
 
   const self = people?.memory.selves.get(found.person);
-  const pace = [...(self?.channels ?? [])].flatMap(([channel, { since, reacted }]) => {
-    const place = people!.memory.channels.get(channel)!;
-    const usual = (place.reactions + 1) / ((place.posts + 1) * place.people.size);
-    return [{ channel, times: (reacted + 1) / (place.posts - since + 1 / usual) / usual }];
-  });
-  const [x, y] = self?.clock ?? [0, 0];
-  const steady = self && self.active > 1 && Math.hypot(x, y) / self.active > 0.5;
+  const pace = [...(self?.channels.keys() ?? [])].map((channel) => ({ channel, times: paceAgainstUsual(people!, found.person, channel) }));
+  const [x, y] = self?.day ?? [0, 0];
+  const steady = self && Math.hypot(x, y) / self.active > 0.5 && facts.people[found.person]!.reactedTo.length + posts.length > 1;
   return {
     accounts: named(facts, found.person),
     facts: {

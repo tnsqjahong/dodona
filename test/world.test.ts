@@ -37,11 +37,13 @@ test("where words change nothing, no draft is called best", () => {
 });
 
 test("on posts it has not seen, the world beats guessing without one", () => {
-  const { who, numbers: [number], pairs: [pair] } = score(lively.raw);
+  const { who, numbers: [number], pairs: [pair], over } = score(lively.raw);
   assert.ok(who.world > who.guess * 1.4, `who: ${who.world} against ${who.guess}`);
   assert.ok(number!.world < number!.guess, `off by x${number!.world} against x${number!.guess}`);
   assert.ok(Math.abs(number!.inRange - 0.8) < 0.05, `in range ${number!.inRange}`);
   assert.ok(pair!.world > 0.7, `named the larger ${pair!.world}`);
+  // Nothing is set by hand, so the more was seen the better it gets.
+  assert.ok(over.at(-1)!.who.world > over[0]!.who.world + 0.02, over.map(({ who }) => who.world.toFixed(3)).join(" "));
 });
 
 test("a world of the past does not change when the future arrives", () => {
@@ -131,4 +133,25 @@ test("little, ordinary data never gives impossible or falsely certain answers", 
   assert.deepEqual(best!.candidate, null);
   assert.ok(Math.abs(best!.chances[0]! - 0.5) < 0.01);
   for (const { range } of changes[0]!.numbers) assert.ok(range.low >= 0 && range.high < 50, JSON.stringify(range));
+});
+
+test("whom an answer answers decides who sees it and how far it goes", () => {
+  const { raw, end } = market({ posts: 500, people: 200, answers: 500 });
+  const world = worldOf(raw, end);
+  const mine = raw.posts.filter(({ author, replyTo }) => author !== "author-3" && replyTo === null).slice(-40);
+  const crowd = (id: string) => raw.interactions.filter(({ post }) => post === id).map(({ actor }) => actor);
+  const [full, empty] = [mine.toSorted((a, b) => crowd(b.id).length - crowd(a.id).length)[0]!, mine.toSorted((a, b) => crowd(a.id).length - crowd(b.id).length)[0]!];
+  const answer = (replyTo: string) => [{ account: "author-3", at: end, text: "좋은 이야기네요", format: "text", replyTo }];
+  const { changes } = compare(world, [answer(full.id), answer(empty.id)], 24, views);
+  const at = (change: Change, id: string) => change.movers.filter(({ accounts }) => crowd(id).includes(accounts[0]!));
+  assert.ok(changes[0]!.named > changes[1]!.named, `${changes[0]!.named} against ${changes[1]!.named}`);
+  const there = at(changes[0]!, full.id);
+  const same = at(changes[1]!, full.id);
+  assert.ok(there.reduce((sum, { chance }) => sum + chance, 0) > 2 * same.reduce((sum, { chance }) => sum + chance, 0));
+  assert.ok(there.some(({ why }) => why === "there"));
+
+  // Where a post was seen by more, an answer to it is too.
+  const seen = (id: string) => raw.observations.filter(({ post, metric }) => post === id && metric === "views").at(-1)!.value;
+  const [large, small] = [mine.toSorted((a, b) => seen(b.id) - seen(a.id))[0]!, mine.toSorted((a, b) => seen(a.id) - seen(b.id))[0]!];
+  assert.equal(compare(world, [answer(small.id), answer(large.id)], 24, views).best!.candidate, 1);
 });

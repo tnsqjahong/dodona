@@ -17,7 +17,8 @@ Dodona도 그렇게 한다. 수집한 원본에서 사람들을 한 명씩 세�
    나은지 나온다. 가릴 수 없으면 최고를 고르지 않고, 알 수 없으면 모른다고 한다.
 3. **증명한다.** 실제로 한 뒤에는 누가 왔고, 처음 온 사람은 누구고, 그 뒤 무엇을 했는지
    사람 단위로 밝힌다.
-4. **배운다.** 결과를 보기 전의 월드와 본 뒤의 월드에 같은 초안을 다시 실행해, 그 결과가
+4. **배운다.** 데이터가 들어올 때마다 모든 값을 다시 정하고, 어떤 식이 가장 잘 맞는지도 다시
+   겨룬다. 결과를 보기 전의 월드와 본 뒤의 월드에 같은 초안을 다시 실행해, 그 결과가
    무엇을 바꿨는지 보여준다.
 5. **채점한다.** 숨긴 글을 맞혀 보고, 단순한 추측보다 나은지, 자료가 쌓이며 나아지는지
    잰다.
@@ -49,15 +50,15 @@ node dist/cli.js compare examples/drafts.json market.batch.json
   "drafts": [
     {
       "name": "메뉴 소식",
-      "numbers": [{ "channel": "x", "metric": "views", "low": 766, "middle": 1270, "high": 2130 }, ...],
-      "expected": 20.1,
-      "people": [{ "channel": "x", "handle": "person-298", "chance": 0.54, "why": "often" }, ...],
+      "numbers": [{ "channel": "x", "metric": "views", "low": 761, "middle": 1270, "high": 2120 }, ...],
+      "expected": 21.6,
+      "people": [{ "channel": "x", "handle": "person-298", "chance": 0.7, "why": "often" }, ...],
       "unknown": ["passing on", "becoming a customer"]
     },
     {
       "name": "러닝 모임",
-      "numbers": [{ "channel": "x", "metric": "views", "low": 343, "middle": 573, "high": 955 }, ...],
-      "expected": 13.3,
+      "numbers": [{ "channel": "x", "metric": "views", "low": 348, "middle": 581, "high": 969 }, ...],
+      "expected": 12.9,
       ...
     }
   ]
@@ -70,6 +71,7 @@ node dist/cli.js compare examples/drafts.json market.batch.json
 | 명령 | 하는 일 |
 |---|---|
 | `compare <초안> <데이터...>` | 초안마다 누가 움직이고 숫자가 얼마나 되나 |
+| `openings <채널/핸들> <시간> <데이터...>` | 지난 몇 시간의 예상 밖 일, 기다리는 사람, 움직일 자리와 시간 |
 | `proof <초안> <채널/핸들/글 번호> <데이터...>` | 그 글에 누가 왔고, 답이 어떻게 바뀌었나 |
 | `score <데이터...>` | 이 데이터에서 얼마나 맞나 |
 | `watch <채널/핸들> <데이터...>` | 이 계정과 가까운 순서로 다음에 볼 사람 |
@@ -85,6 +87,16 @@ const world = estimate(build(knowable(raw, Date.now())));
 const { changes, best } = compare(world, candidates, 24, { channel: "x", metric: "views" });
 ```
 
+## 무엇이든 넣는다
+
+날씨, 가격, 나라, 글의 주제처럼 정해진 항목에 없는 것도 [원본 형식](docs/raw-format.md#무엇이든)에
+이름과 값으로 적으면 된다. 적힌 것은 모두 변수가 되고, 중요한지는 데이터가 정한다.
+변수나 식을 직접 더 줄 수도 있다.
+
+```ts
+estimate(facts, { formulas: [...FORMULAS, mine], more: (facts) => [myFeature] });
+```
+
 ## 얼마나 맞나
 
 **실제 데이터로는 아직 재지 않았다.** 아래는 정답을 아는 가상 시장에서 숨긴 글을 맞힌
@@ -92,17 +104,18 @@ const { changes, best } = compare(world, candidates, 24, { channel: "x", metric:
 
 | 숨긴 글 960개 | Dodona | 단순 추측 |
 |---|---|---|
-| 반응할 사람 적중 | 26% | 14% |
+| 반응할 사람 적중 | 27% | 14% |
 | 조회 오차 | 1.4배 | 1.8배 |
-| 같은 계정의 두 글 중 조회가 많은 쪽 | 79% | 50% |
+| 같은 계정의 두 글 중 조회가 많은 쪽 | 78% | 50% |
 
 단순 추측은 차례로 평소 자주 반응하는 사람, 그 계정의 평소 숫자, 동전 던지기다.
 
 자기 데이터에서 얼마나 맞는지는 `score`로 잰다. 단순 추측을
 이기기 전에는 예측을 근거로 결정하지 않는 것이 좋다.
 
-한 사람이 움직인 뒤 다음 사람에게 퍼지는 것과, 반응이 고객으로 이어지는 것은 아직
-예측하지 않는다.
+쌓일수록 나아진다. 같은 시장에서 반응할 사람을 맞힌 비율이 기간마다 25%, 26%, 29%, 30%로
+올랐고, 단순 추측은 14% 안팎에 머물렀다. 어떻게 움직이는지를 손으로 정하지 않고, 자료가 들어올 때마다 모든
+값이 다시 정해지기 때문이다([설계](docs/design.md#계산)).
 
 ## 문서
 

@@ -1,5 +1,6 @@
 // What really came of posts, person by person, and what that taught the world.
 import type { Facts } from "./facts.ts";
+import { firstMet } from "./openings.ts";
 import type { Raw } from "./raw.ts";
 import { mean } from "./solve.ts";
 import { compare, type Action, type Comparison, type Goal, type World } from "./world.ts";
@@ -27,6 +28,7 @@ export function cameOf(facts: Facts, ids: string[]): Came[] {
   const start = Math.min(...[...posts].map((i) => facts.posts[i]!.postedAt ?? facts.posts[i]!.seenAt));
   const company = new Set(facts.accounts.filter((account) => account.company).map(({ person }) => person));
   const through = (via: number | null) => via !== null && posts.has(via);
+  const met = firstMet(facts);
 
   const came = new Map<number, { kinds: Set<string>; at: number | null }>();
   for (const i of posts) {
@@ -45,13 +47,10 @@ export function cameOf(facts: Facts, ids: string[]): Came[] {
   return [...came].filter(([person]) => !company.has(person)).map(([person, { kinds, at }]) => {
     const { accounts, posts: own, reactedTo, did } = facts.people[person]!;
     const earlier = (row: { at: number | null; seenAt: number }) => (row.at ?? row.seenAt) < start;
-    const reacted = reactedTo.map((i) => facts.posts[i]!).filter((post) => earlier(post.reactors.get(person)!));
-    const answered = own.some((i) => [...facts.posts[i]!.reactors].some(([other, row]) => company.has(other) && earlier(row)));
-    const dealt = did.some(earlier);
     return {
       accounts: accounts.map((i) => facts.accounts[i]!.id), kinds: [...kinds], at,
-      known: dealt || reacted.length > 0 || own.some((i) => facts.posts[i]!.seenAt < start),
-      first: !dealt && !answered && !reacted.some((post) => company.has(post.person)),
+      known: did.some(earlier) || reactedTo.some((i) => earlier(facts.posts[i]!.reactors.get(person)!)) || own.some((i) => facts.posts[i]!.seenAt < start),
+      first: (met.get(person) ?? Infinity) >= start,
       then: did.filter((deed) => through(deed.via) || (deed.at ?? deed.seenAt) >= (at ?? start))
         .map((deed) => ({ kind: deed.kind, product: deed.product, at: deed.at, through: through(deed.via) })),
     };
@@ -68,6 +67,8 @@ export function unseen(raw: Raw, posts: ReadonlySet<string>): Raw {
     })),
     interactions: raw.interactions.filter(({ post, via }) => !of(post) && !of(via)),
     observations: raw.observations.filter(({ post }) => !of(post)),
+    words: raw.words,
+    unwatched: posts,
   };
 }
 
@@ -96,7 +97,7 @@ export function lesson(without: World, world: World, candidates: Action[][], hou
     people: after.changes.map(({ movers }, i) => {
       const was = new Map(before.changes[i]!.movers.flatMap(({ accounts, chance }) => accounts.map((id) => [id, chance])));
       const change = (row: { before: number | null; after: number }) => Math.abs(row.after - (row.before ?? 0));
-      return movers.map(({ accounts, chance }) => ({ accounts, before: was.get(accounts[0]!) ?? null, after: chance }))
+      return movers.map(({ accounts, chance }) => ({ accounts, before: accounts.map((id) => was.get(id)).find((chance) => chance !== undefined) ?? null, after: chance }))
         .filter((row) => change(row) > 0).sort((a, b) => change(b) - change(a));
     }),
   };

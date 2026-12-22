@@ -5,7 +5,8 @@ import type { Facts } from "./facts.ts";
 
 export type Watched = { account: string; channel: string; handle: string; steps: number | null; did: number };
 
-export function watch(facts: Facts): Watched[] {
+/** Person -> how many steps from the company, going from person to person along reactions. Whoever no path leads to is not in it. */
+export function stepsFromCompany(facts: Facts): Map<number, number> {
   const ties = facts.people.map(() => new Set<number>());
   for (const { person, reactors } of facts.posts) {
     for (const reactor of reactors.keys()) {
@@ -18,6 +19,11 @@ export function watch(facts: Facts): Watched[] {
   for (const [person, distance] of steps) {
     for (const other of ties[person]!) if (!steps.has(other)) steps.set(other, distance + 1);
   }
+  return steps;
+}
+
+export function watch(facts: Facts): Watched[] {
+  const steps = stepsFromCompany(facts);
   return facts.accounts
     .filter(({ person }) => person >= 0)
     .map(({ id, channel, handle, person }) => {

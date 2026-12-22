@@ -2,10 +2,11 @@
 // The engine on one machine: data files and drafts in, what would happen out.
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import { parseBatch, words } from "./batch.ts";
+import { parseBatch, Traits as traitsShape, words } from "./batch.ts";
 import { build } from "./facts.ts";
 import { accountId, gather, postId } from "./gather.ts";
 import { market, marketFile } from "./market.ts";
+import { hoursFrom, newsSince, openings, waiting } from "./openings.ts";
 import { cameOf, lesson, unseen } from "./proof.ts";
 import { knowable, type Raw } from "./raw.ts";
 import { score } from "./score.ts";
@@ -20,7 +21,7 @@ const Question = z.strictObject({
   drafts: z.array(z.strictObject({
     name: label,
     actions: z.array(z.strictObject({
-      account: Account, at: z.iso.datetime({ offset: true }), text: words.nullable(), format: label.nullable(),
+      account: Account, at: z.iso.datetime({ offset: true }), text: words.nullable(), format: label.nullable(), traits: traitsShape.optional(),
       replyTo: z.strictObject({ author: Account, ref: label }).nullable(),
     })).min(1),
   })).min(1),
@@ -34,7 +35,13 @@ const read = (paths: string[]) => Promise.all(paths.map(async (path) => {
   }
 }));
 /** Now is when the files last looked. */
-const factsOf = (raw: Raw) => build(knowable(raw, [...raw.posts, ...raw.interactions, ...raw.observations].reduce((last, { observedAt }) => Math.max(last, observedAt), 0)));
+const nowOf = (raw: Raw) => [...raw.posts, ...raw.interactions, ...raw.observations].reduce((last, { observedAt }) => Math.max(last, observedAt), 0);
+const factsOf = (raw: Raw) => build(knowable(raw, nowOf(raw)));
+function ownOf(given: string) {
+  const [channel, handle] = given.split(/\/(.*)/s);
+  if (!channel || !handle) throw new Error(`not <channel/handle>: ${given}`);
+  return { channel, handle };
+}
 
 async function ask(path: string, data: string[]) {
   const question = Question.safeParse(JSON.parse(await readFile(path, "utf8")));
@@ -42,10 +49,10 @@ async function ask(path: string, data: string[]) {
   const { goal, hours, drafts } = question.data;
   const raw = gather(await read(data), drafts.flatMap(({ actions }) => actions.map(({ account }) => account)));
   const posts = new Set(raw.posts.map(({ id }) => id));
-  const candidates = drafts.map(({ name, actions }) => actions.map(({ account, at, text, format, replyTo }) => {
+  const candidates = drafts.map(({ name, actions }) => actions.map(({ account, at, text, format, traits, replyTo }) => {
     const answered = replyTo && postId(replyTo.author, replyTo.ref);
     if (answered && !posts.has(answered)) throw new Error(`${name}: answers a post that is not in the data`);
-    return { account: accountId(account), at: Date.parse(at), text, format, replyTo: answered };
+    return { account: accountId(account), at: Date.parse(at), text, format, traits, replyTo: answered };
   }));
   const people = new Map(raw.accounts.map(({ id, channel, handle }) => [id, { channel, handle }]));
   const nameOf = (candidate: number | null | undefined) => (candidate == null ? null : drafts[candidate]!.name);
@@ -99,10 +106,37 @@ const commands: Record<string, { takes: string; least: number; does: string; run
   watch: {
     takes: "<channel/handle> <data.json...>", least: 2, does: "whom to look at next, nearest to this account first",
     async run(own, ...paths) {
-      const [channel, handle] = own!.split(/\/(.*)/s);
-      if (!channel || !handle) throw new Error(`not <channel/handle>: ${own}`);
-      return watch(factsOf(gather(await read(paths), [{ channel, handle }]))).slice(0, 50)
+      return watch(factsOf(gather(await read(paths), [ownOf(own!)]))).slice(0, 50)
         .map(({ channel, handle, steps, did }) => ({ channel, handle, steps, did }));
+    },
+  },
+  openings: {
+    takes: "<channel/handle> <hours> <data.json...>", least: 3, does: "what changed in the last hours, who is waiting, where and when to act",
+    async run(own, back, ...paths) {
+      const account = ownOf(own!);
+      const hours = Number(back);
+      if (!(hours > 0)) throw new Error(`not a number of hours: ${back}`);
+      const raw = gather(await read(paths), [account]);
+      const [now, since] = [nowOf(raw), nowOf(raw) - hours * 3_600_000];
+      const world = estimate(factsOf(raw));
+      const { facts } = world;
+      const who = (ids: string[]) => { const { channel, handle } = facts.accounts.find(({ id }) => id === ids[0])!; return { channel, handle }; };
+      const shown = (id: string) => { const post = facts.posts.find((each) => each.id === id)!; return { ...who([facts.accounts[post.account]!.id]), ref: JSON.parse(id)[2], text: post.text }; };
+      const news = newsSince(estimate(build(knowable(raw, since))), facts);
+      const others = facts.posts.filter(({ postedAt, person, channel }) => (postedAt ?? 0) > since && channel === account.channel && person !== facts.accounts.find(({ id }) => id === accountId(account))!.person);
+      const plain = ({ post, at, people, ...rest }: ReturnType<typeof openings>[number]) =>
+        ({ ...(post ? { answers: shown(post) } : {}), at: new Date(at).toISOString(), ...rest, people: people.map(({ accounts, chance, why }) => ({ ...who(accounts), chance, why })) });
+      const most = (list: ReturnType<typeof openings>) => list.toSorted((a, b) => b.named - a.named).map(plain);
+      return {
+        news: {
+          posts: news.posts.map(({ post, ...rest }) => ({ ...shown(post), ...rest })), people: news.people.map(({ accounts, ...rest }) => ({ ...who(accounts), ...rest })),
+          met: news.met.map(({ accounts, at }) => ({ ...who(accounts), at: new Date(at).toISOString() })),
+        },
+        waiting: waiting(facts).map(shown),
+        // Until answers were seen moving anyone, one place cannot be told from another.
+        places: world.people?.answers ? most(openings(world, accountId(account), others.map(({ id }) => ({ at: now, post: id })), 24)).slice(0, 20) : null,
+        hours: most(openings(world, accountId(account), hoursFrom(now), 24)).slice(0, 5),
+      };
     },
   },
   market: { takes: "", least: 0, does: "writes a made-up market to try all this on", run: async () => marketFile(market()) },

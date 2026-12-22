@@ -15,6 +15,7 @@ export function gather(batches: Batch[], own: AccountRef[] = []): Raw {
   const posts = new Map<string, RawPost>();
   const interactions = new Map<string, RawInteraction>();
   const observations = new Map<string, Raw["observations"][number]>();
+  const words = new Map<string, NonNullable<Raw["words"]>[number]>();
 
   const account = (ref: AccountRef, company = false) => {
     const id = accountId(ref);
@@ -30,12 +31,12 @@ export function gather(batches: Batch[], own: AccountRef[] = []): Raw {
       const id = ids.get(key)!;
       const at = Date.parse(observed_at);
       const known: RawPost = posts.get(id) ?? {
-        id, author: account(author), observedAt: at, readAt: null, postedAt: null, text: null, format: null, replyTo: null, quoteOf: null,
+        id, author: account(author), observedAt: at, readAt: null, postedAt: null, text: null, format: null, traits: undefined, replyTo: null, quoteOf: null,
       };
       known.observedAt = Math.min(known.observedAt, at);
       if (content && (known.readAt === null || at < known.readAt)) {
         Object.assign(known, {
-          readAt: at, postedAt: time(content.posted_at), text: content.text, format: content.format,
+          readAt: at, postedAt: time(content.posted_at), text: content.text, format: content.format, traits: content.traits,
           replyTo: post(content.reply_to), quoteOf: post(content.quote_of),
         } satisfies Partial<RawPost>);
       }
@@ -63,11 +64,13 @@ export function gather(batches: Batch[], own: AccountRef[] = []): Raw {
         metric, observedAt: Date.parse(observed_at),
       };
       const id = JSON.stringify(what);
-      if (!observations.has(id)) observations.set(id, { ...what, value });
+      if (typeof value === "number") {
+        if (!observations.has(id)) observations.set(id, { ...what, value });
+      } else if (!words.has(id)) words.set(id, { account: what.account, name: metric, value, observedAt: what.observedAt });
     }
   }
   return {
     accounts: [...accounts.values()], posts: [...posts.values()],
-    interactions: [...interactions.values()], observations: [...observations.values()],
+    interactions: [...interactions.values()], observations: [...observations.values()], words: [...words.values()],
   };
 }

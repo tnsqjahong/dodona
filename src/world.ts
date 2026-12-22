@@ -1,42 +1,52 @@
 // The world, and what an action does to it.
-import type { Facts } from "./facts.ts";
-import { appear, fitPeople, liftOf, react, whoReacts, type Memory, type People, type Trace } from "./people.ts";
-import { cholesky, normal, random } from "./solve.ts";
-import { fitTotals, forecast, gapBefore, previousPosts, type Sketch, type Totals } from "./totals.ts";
+import { deserialize, serialize } from "node:v8";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { airOf } from "./air.ts";
+import { lastBefore, saidBy, thereAt, type Facts } from "./facts.ts";
+import { featuresIn, type Feature } from "./features.ts";
+import { FORMULAS, type Formula } from "./formulas.ts";
+import { carriersOf, type Followers } from "./passing.ts";
+import type { Traits } from "./raw.ts";
+import { appear, encounter, fitPeople, followersAt, liftOf, react, whoReacts, type Memory, type People } from "./people.ts";
+import { cholesky, normal, random, SURE, WIDE } from "./solve.ts";
+import { fitTotals, forecast, sketchesOf, sketchOf, type Context, type Sketch, type Totals } from "./totals.ts";
 
 const HOUR = 3_600_000;
-/** How sure a range is, and how sure one candidate must be to be called best. */
-export const SURE = 0.8;
 const DRAWS = 4000;
 
-export type World = {
-  facts: Facts;
+export type World = Context & {
   /** Channel -> the metrics seen on it. */
   metrics: Map<string, string[]>;
   /** The equation of one metric, worked out when first asked for; null while the data cannot tell. */
   totals: (channel: string, metric: string) => Totals | null;
   people: People | null;
-  times: Map<number, number[]>;
 };
 
 /** One thing the company could do. Every field is required; null says there is none. */
-export type Action = { account: string; at: number; text: string | null; format: string | null; replyTo: string | null };
+export type Action = { account: string; at: number; text: string | null; format: string | null; replyTo: string | null; traits?: Traits };
 
 export type Range = { low: number; middle: number; high: number };
 export type Mover = {
-  /** Accounts of this one person. */
+  /** Accounts of this one person, those where they are met first. */
   accounts: string[];
   chance: number;
-  why: Trace;
+  /** The part of the chance that is coming along with others. */
+  passed: number;
+  /** The one thing that sets them apart most: a trace every world has, or a variable of the data. */
+  why: string;
   /** Posts they reacted to before, latest first. */
   because: string[];
 };
 export type Unknown = "numbers" | "people" | "words" | "passing on" | "becoming a customer";
+/** Someone whose coming brings others: how likely it is, and how many more come if they do. */
+export type Carrier = { accounts: string[]; chance: number; carries: number };
 export type Change = {
   numbers: { channel: string; metric: string; range: Range }[];
   movers: Mover[];
-  /** People known by name expected to react. */
+  /** People known by name expected to react, and how many of them by coming along with others. */
   named: number;
+  passed: number;
+  carriers: Carrier[];
   unknown: Unknown[];
 };
 export type Goal = { channel: string; metric: string };
@@ -49,63 +59,120 @@ export type Comparison = {
   best: { chances: (number | null)[]; candidate: number | null } | null;
 };
 
-export function estimate(facts: Facts): World {
-  const seen = new Map<string, Set<string>>();
-  for (const { channel, numbers } of facts.posts) {
-    for (const metric of numbers.keys()) {
-      if (!seen.has(channel)) seen.set(channel, new Set());
-      seen.get(channel)!.add(metric);
-    }
-  }
-  const people = fitPeople(facts);
-  const lifts = people?.lifts ?? new Map<number, number>();
-  const fitted = new Map<string, Totals | null>();
+/** `formulas`: those to choose from in saying who comes. `more`: variables of your own, on top of whatever the data tells by itself. */
+export type Ways = { formulas?: Formula[]; more?: (facts: Facts) => Feature[] };
+
+export function estimate(facts: Facts, { formulas = FORMULAS, more = () => [] }: Ways = {}): World {
+  const features = [...featuresIn(facts), ...more(facts)];
+  return worldFrom(facts, features, fitPeople(facts, features, formulas), new Map());
+}
+
+/** `fitted`: the equations worked out already. */
+function worldFrom(facts: Facts, features: Feature[], people: People | null, fitted: Map<string, Totals | null>): World {
+  const metrics = new Map([...Map.groupBy(facts.posts, ({ channel }) => channel)].flatMap(([channel, posts]) => {
+    const names = [...new Set(posts.flatMap(({ numbers }) => [...numbers.keys()]))].sort();
+    return names.length > 0 ? [[channel, names] as const] : [];
+  }));
+  // What differs from person to person says nothing of a number that all make together.
+  const context: Context = { facts, said: saidBy(facts), air: airOf(facts), features: features.filter(({ varies }) => varies === "post" || varies === "author") };
+  let sketches: Map<number, Sketch> | undefined;
   const totals = (channel: string, metric: string) => {
     const name = JSON.stringify([channel, metric]);
-    if (!fitted.has(name)) fitted.set(name, fitTotals(facts, lifts, channel, metric));
+    if (!fitted.has(name)) fitted.set(name, fitTotals(facts, sketches ??= sketchesOf(context, people?.lifts ?? new Map()), channel, metric));
     return fitted.get(name)!;
   };
-  const metrics = new Map([...seen].map(([channel, names]) => [channel, [...names].sort()]));
-  return { facts, metrics, totals, people, times: previousPosts(facts) };
+  return { ...context, metrics, totals, people };
+}
+
+/** A world as bytes, everything worked out, to be kept and asked again later without building it anew. */
+export function pack({ facts, metrics, totals, people }: World): Uint8Array {
+  const fitted = new Map([...metrics].flatMap(([channel, names]) => names.map((metric) => [JSON.stringify([channel, metric]), totals(channel, metric)] as const)));
+  const { odds: _, features: __, ...plain } = people ?? { odds: null, features: null };
+  return gzipSync(serialize({ facts, people: people && plain, fitted }), { level: 1 });
+}
+
+/** `ways`: the same it was estimated with. */
+export function unpack(bytes: Uint8Array, { formulas = FORMULAS, more = () => [] }: Ways = {}): World {
+  const { facts, people, fitted } = deserialize(gunzipSync(bytes)) as { facts: Facts; people: Omit<People, "odds" | "features"> | null; fitted: Map<string, Totals | null> };
+  const features = [...featuresIn(facts), ...more(facts)];
+  return worldFrom(facts, features, people && { ...people, features, odds: formulas.find(({ name }) => name === people.formula)!.odds(people.weights) }, fitted);
+}
+
+/** The equation for one metric, if it can speak of this account. */
+export function modelOf(world: World, channel: string, metric: string, account: number): Totals | null {
+  const model = world.totals(channel, metric);
+  return model && (model.only === null || model.only === account) ? model : null;
 }
 
 type Planned = { sketch: Sketch; channel: string; at: number };
 
+/** One action as the people and the numbers meet it. */
+function meet(world: Context, action: Action, people: People | null, followers?: Followers) {
+  const { facts, said } = world;
+  const account = facts.accounts.findIndex(({ id }) => id === action.account);
+  const actor = facts.accounts[account];
+  if (!actor || actor.person < 0) throw new Error(`account not in this world: ${action.account}`);
+  const answers = action.replyTo === null ? null : facts.posts.find(({ id }) => id === action.replyTo) ?? null;
+  const met = encounter({
+    person: actor.person, account, channel: actor.channel, at: action.at, text: action.text, format: action.format, traits: action.traits ?? {},
+    last: lastBefore(said.get(account), action.at),
+    // Answering something never seen: it is an answer, and nobody is known to be there.
+    there: action.replyTo === null ? null : answers ? thereAt(answers, action.at) : new Set<number>(),
+  });
+  const likely = people ? whoReacts(people, met, followers) : [];
+  const sketch = sketchOf(world, {
+    account, channel: actor.channel, at: action.at, text: action.text, format: action.format, traits: action.traits ?? {},
+    reply: action.replyTo !== null, quote: false, answers,
+  }, likely.length ? liftOf(likely) : 0);
+  return { account, channel: actor.channel, met, likely, sketch };
+}
+
+/** What a single action would do by `hours` after it. `followers`: who comes along with whom, when that was worked out already. */
+export function outlook(world: World, action: Action, hours: number, followers?: Followers) {
+  const { account, channel, likely, sketch } = meet(world, action, world.people, followers);
+  const age = Math.log(hours);
+  return {
+    likely,
+    numbers: (world.metrics.get(channel) ?? []).flatMap((metric): Change["numbers"] => {
+      const model = modelOf(world, channel, metric, account);
+      if (!model) return [];
+      const { means, covariance, luck } = forecast(model, world.facts, [{ sketch, age }]);
+      const at = (side: number) => Math.max(0, Math.expm1(means[0]! + side * WIDE * Math.sqrt(covariance[0]! + luck)));
+      return [{ channel, metric, range: { low: at(-1), middle: at(0), high: at(1) } }];
+    }),
+  };
+}
+
 /** Runs a candidate's actions in order, each on the world the earlier ones left. */
 function play(world: World, actions: Action[]) {
-  const { facts, people } = world;
+  const { people } = world;
   const memory: Memory | null = people && structuredClone(people.memory);
-  const times = new Map([...world.times].map(([account, list]) => [account, [...list]]));
-  const missed = new Map<number, { stay: number; why: Trace; top: number }>();
+  const said = new Map([...world.said].map(([account, list]) => [account, [...list]]));
+  const missed = new Map<number, { stay: number; why: () => string; top: number; passed: number }>();
+  const carries = new Map<number, number>();
   const planned = [...actions].sort((a, b) => a.at - b.at).map((action): Planned => {
-    const account = facts.accounts.findIndex(({ id }) => id === action.account);
-    const actor = facts.accounts[account];
-    if (!actor || actor.person < 0) throw new Error(`account not in this world: ${action.account}`);
-    const sketch: Sketch = {
-      account, text: action.text, format: action.format, reply: action.replyTo !== null, quote: false,
-      gap: gapBefore(times.get(account), action.at), lift: 0,
-    };
-    times.set(account, [...(times.get(account) ?? []), action.at].sort((a, b) => a - b));
+    const { account, channel, met, likely, sketch } = meet({ ...world, said }, action, memory && { ...people!, memory });
+    said.set(account, [...(said.get(account) ?? []), { at: action.at, text: action.text }].sort((a, b) => a.at - b.at));
     if (memory) {
-      const met = { person: actor.person, channel: actor.channel, at: action.at, text: action.text };
-      const likely = whoReacts({ ...people!, memory }, met);
-      if (likely.length > 0) sketch.lift = liftOf(likely);
-      for (const { person, chance, why } of likely) {
+      for (const [person, more] of carriersOf(likely, followersAt({ ...people!, memory }, channel, met.at), 10)) carries.set(person, (carries.get(person) ?? 0) + more);
+      for (const { person, chance, alone, why } of likely) {
+        const passed = chance - alone;
         const before = missed.get(person);
-        if (!before) missed.set(person, { stay: 1 - chance, why, top: chance });
+        if (!before) missed.set(person, { stay: 1 - chance, why, top: chance, passed });
         else {
+          before.passed += before.stay * passed;
           before.stay *= 1 - chance;
           if (chance > before.top) [before.why, before.top] = [why, chance];
         }
       }
       appear(memory, met, true);
-      for (const { person, chance } of likely) react(memory, person, met, null, chance);
+      for (const { person, chance } of likely) react(memory, person, met, null, met.at, chance);
     }
-    return { sketch, channel: actor.channel, at: action.at };
+    return { sketch, channel, at: action.at };
   });
-  const movers = [...missed].map(([person, { stay, why }]) => ({ person, chance: 1 - stay, why }))
+  const movers = [...missed].map(([person, { stay, why, passed }]) => ({ person, chance: 1 - stay, why: why(), passed }))
     .sort((a, b) => b.chance - a.chance || a.person - b.person);
-  return { planned, movers };
+  return { planned, movers, carries };
 }
 
 /** What each candidate would change by `hours` after its last action, against doing nothing. */
@@ -118,7 +185,7 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
   const channels = [...new Set(played.flatMap(({ planned }) => planned.map(({ channel }) => channel)))];
   for (const channel of channels) {
     // All candidates are drawn together: what they share cancels in the comparison.
-    const asked = played.flatMap(({ planned }, candidate) => {
+    const everything = played.flatMap(({ planned }, candidate) => {
       const end = Math.max(...planned.map(({ at }) => at)) + hours * HOUR;
       return planned.filter((plan) => plan.channel === channel)
         .map(({ sketch, at }) => ({ candidate, sketch, age: Math.log((end - at) / HOUR) }));
@@ -126,6 +193,10 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
     for (const metric of world.metrics.get(channel) ?? []) {
       const model = world.totals(channel, metric);
       if (!model) continue;
+      // A candidate is left out where the number of one of its accounts cannot be spoken of.
+      const beyond = new Set(everything.flatMap(({ candidate, sketch }) => (model.only !== null && model.only !== sketch.account ? [candidate] : [])));
+      const asked = everything.filter(({ candidate }) => !beyond.has(candidate));
+      if (asked.length === 0) continue;
       const { means, covariance, luck } = forecast(model, facts, asked);
       const factor = cholesky(covariance, asked.length);
       const next = random(1);
@@ -163,18 +234,26 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
     }
   }
 
-  const changes = played.map(({ planned, movers }, candidate): Change => {
-    const unknown = new Set<Unknown>(["passing on", "becoming a customer"]);
-    if (numbers[candidate]!.length === 0) unknown.add("numbers");
+  const changes = played.map(({ planned, movers, carries }, candidate): Change => {
+    const unknown = new Set<Unknown>();
+    if (!numbers[candidate]!.some(({ metric }) => facts.deeds.has(metric))) unknown.add("becoming a customer");
+    if (world.people?.follow == null) unknown.add("passing on");
+    const chances = new Map(movers.map(({ person, chance }) => [person, chance]));
+    if (!numbers[candidate]!.some(({ metric }) => !facts.deeds.has(metric))) unknown.add("numbers");
     if (!world.people) unknown.add("people");
     const here = new Set(planned.map(({ channel }) => channel));
+    // First as they are met there, then wherever else they are.
+    const accountsOf = (person: number) => facts.people[person]!.accounts.map((account) => facts.accounts[account]!)
+      .sort((a, b) => Number(here.has(b.channel)) - Number(here.has(a.channel))).map(({ id }) => id);
     if (!facts.posts.some((post) => post.text !== null && here.has(post.channel))) unknown.add("words");
     return {
       numbers: numbers[candidate]!,
       named: movers.reduce((sum, { chance }) => sum + chance, 0),
-      movers: movers.map(({ person, chance, why }) => ({
-        accounts: facts.people[person]!.accounts.map((account) => facts.accounts[account]!.id),
-        chance, why,
+      passed: movers.reduce((sum, { passed }) => sum + passed, 0),
+      carriers: [...carries].filter(([, more]) => more > 0).sort((a, b) => b[1] - a[1]).slice(0, 10)
+        .map(([person, more]) => ({ accounts: accountsOf(person), chance: chances.get(person)!, carries: more })),
+      movers: movers.map(({ person, chance, why, passed }) => ({
+        accounts: accountsOf(person), chance, why, passed,
         because: facts.people[person]!.reactedTo.toSorted((a, b) => (facts.posts[b]!.postedAt ?? 0) - (facts.posts[a]!.postedAt ?? 0))
           .slice(0, 3).map((post) => facts.posts[post]!.id),
       })),
