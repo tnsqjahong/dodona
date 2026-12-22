@@ -4,10 +4,11 @@
 import { build, type Post } from "./facts.ts";
 import { liftOf, whoReacts } from "./people.ts";
 import { knowable, type Raw } from "./raw.ts";
+import { mean } from "./solve.ts";
 import { ageOf, forecast, gapBefore, previousPosts } from "./totals.ts";
 import { estimate } from "./world.ts";
 
-export type Score = {
+export type Marks = {
   /**
    * Of the known people who reacted, the share found among as many guesses.
    * `guess`: those who react most often. `expected` and `came`: known people per post.
@@ -18,8 +19,16 @@ export type Score = {
   /** Of two posts by one account, how often the larger was named. A coin gets 0.5. */
   pairs: { channel: string; metric: string; pairs: number; world: number }[];
 };
+/** `over`: the same marks one stretch of time after another, each on a world that ends where the stretch begins. */
+export type Score = Marks & { over: (Marks & { from: string })[] };
 
-const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / (values.length || 1);
+type Rows = {
+  who: { world: number; guess: number }[];
+  people: { expected: number; came: number }[];
+  numbers: { channel: string; metric: string; world: number; guess: number; inside: boolean }[];
+  pairs: { channel: string; metric: string; right: number }[];
+};
+
 const median = (values: number[]) => {
   const sorted = values.toSorted((a, b) => a - b);
   const half = sorted.length >> 1;
@@ -32,16 +41,14 @@ export function score(raw: Raw, parts = 5): Score {
   const dated = all.posts.filter((post): post is Post & { postedAt: number } => post.postedAt !== null)
     .sort((a, b) => a.seenAt - b.seenAt);
   const times = previousPosts(all);
-  const who: { world: number; guess: number }[] = [];
-  const people: { expected: number; came: number }[] = [];
-  const numbers = new Map<string, { channel: string; metric: string; world: number; guess: number; inside: boolean }[]>();
-  const pairs = new Map<string, { channel: string; metric: string; right: number }[]>();
+  const stretches: (Rows & { from: string })[] = [];
   const into = <T>(map: Map<string, T[]>, key: string, value: T) => map.set(key, [...(map.get(key) ?? []), value]);
 
   for (let part = 1; part < parts; part++) {
     const [from, to] = [Math.floor((part * dated.length) / parts), Math.floor(((part + 1) * dated.length) / parts)];
     if (from === 0 || from >= to) continue;
     const cut = dated[from]!.seenAt - 1;
+    const { who, people, numbers, pairs } = stretches[stretches.push({ from: new Date(cut).toISOString(), who: [], people: [], numbers: [], pairs: [] }) - 1]!;
     const facts = build(knowable(raw, cut));
     const world = estimate(facts);
     const accountHere = new Map(facts.accounts.map((account, i) => [account.id, { account, i }]));
@@ -101,14 +108,13 @@ export function score(raw: Raw, parts = 5): Score {
         const growth = model.effects.at(-1)!;
         const guess = median(own.map((past) => past.y + growth * (age - past.age)));
         const wide = 1.2816 * Math.sqrt(covariance[0]! + luck);
-        const key = `${post.channel} ${metric}`;
-        into(numbers, key, {
+        numbers.push({
           channel: post.channel, metric, world: Math.abs(actual - means[0]!), guess: Math.abs(actual - guess),
           inside: Math.abs(actual - means[0]!) <= wide,
         });
         // Two posts are compared as if read at the same age.
         const aged = growth * age;
-        into(asked, `${i} ${key}`, { metric, at: post.postedAt, expected: means[0]! - aged, actual: actual - aged });
+        into(asked, `${i} ${metric}`, { metric, at: post.postedAt, expected: means[0]! - aged, actual: actual - aged });
       }
     }
     for (const [key, list] of asked) {
@@ -116,25 +122,36 @@ export function score(raw: Raw, parts = 5): Score {
       for (let i = 1; i < list.length; i++) {
         const [a, b] = [list[i - 1]!, list[i]!];
         if (a.actual === b.actual || a.expected === b.expected) continue;
-        into(pairs, `${channel} ${a.metric}`, {
+        pairs.push({
           channel, metric: a.metric, right: (a.actual > b.actual) === (a.expected > b.expected) ? 1 : 0,
         });
       }
     }
   }
   return {
+    ...marks({
+      who: stretches.flatMap(({ who }) => who), people: stretches.flatMap(({ people }) => people),
+      numbers: stretches.flatMap(({ numbers }) => numbers), pairs: stretches.flatMap(({ pairs }) => pairs),
+    }),
+    over: stretches.map(({ from, ...rows }) => ({ from, ...marks(rows) })),
+  };
+}
+
+function marks({ who, people, numbers, pairs }: Rows): Marks {
+  const each = <T extends { channel: string; metric: string }>(rows: T[]) =>
+    [...Map.groupBy(rows, ({ channel, metric }) => JSON.stringify([channel, metric])).values()];
+  return {
     who: {
       posts: who.length, world: mean(who.map((x) => x.world)), guess: mean(who.map((x) => x.guess)),
       expected: mean(people.map((x) => x.expected)), came: mean(people.map((x) => x.came)),
     },
-    numbers: [...numbers.values()].map((list) => ({
+    numbers: each(numbers).map((list) => ({
       channel: list[0]!.channel, metric: list[0]!.metric, posts: list.length,
       world: Math.exp(mean(list.map((x) => x.world))), guess: Math.exp(mean(list.map((x) => x.guess))),
       inRange: mean(list.map((x) => (x.inside ? 1 : 0))),
     })),
-    pairs: [...pairs.values()].map((list) => ({
+    pairs: each(pairs).map((list) => ({
       channel: list[0]!.channel, metric: list[0]!.metric, pairs: list.length, world: mean(list.map((x) => x.right)),
     })),
   };
 }
-

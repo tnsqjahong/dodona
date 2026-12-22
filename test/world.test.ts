@@ -96,7 +96,7 @@ test("one person on two channels is one person once they say so", () => {
   assert.equal(build(knowable(raw, 4)).people.length, 3);
   const facts = build(knowable(raw, 5));
   assert.equal(facts.people.length, 2);
-  assert.deepEqual(facts.people[facts.accounts[2]!.person], { accounts: [1, 2], posts: [1, 2], reactedTo: [0] });
+  assert.deepEqual(facts.people[facts.accounts[2]!.person], { accounts: [1, 2], posts: [1, 2], reactedTo: [0], did: [] });
 });
 
 test("the collector is sent to the people nearest the company first", () => {

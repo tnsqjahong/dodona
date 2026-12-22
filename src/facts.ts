@@ -29,8 +29,11 @@ export type Account = {
   numbers: Map<string, Reading[]>;
 };
 
+/** Something done with one of the company's products. `via`: the post it came by way of. */
+export type Deed = { kind: string; product: string; via: number | null; at: number | null; seenAt: number };
+
 /** One person: every account they said is theirs. */
-export type Person = { accounts: number[]; posts: number[]; reactedTo: number[] };
+export type Person = { accounts: number[]; posts: number[]; reactedTo: number[]; did: Deed[] };
 
 export type Facts = { at: number; accounts: Account[]; people: Person[]; posts: Post[] };
 
@@ -60,7 +63,7 @@ export function build(raw: RawAt): Facts {
   const accounts: Account[] = raw.accounts.map((stated, i) => {
     if (!seen.has(i)) return { ...stated, person: -1, numbers: new Map() };
     const top = find(i);
-    if (!personOf.has(top)) personOf.set(top, people.push({ accounts: [], posts: [], reactedTo: [] }) - 1);
+    if (!personOf.has(top)) personOf.set(top, people.push({ accounts: [], posts: [], reactedTo: [], did: [] }) - 1);
     const person = personOf.get(top)!;
     people[person]!.accounts.push(i);
     return { ...stated, person, numbers: new Map() };
@@ -102,8 +105,10 @@ export function build(raw: RawAt): Facts {
     if (post.replyTo !== null) react(post.person, post.replyTo, "reply", post.postedAt, post.seenAt);
     if (post.quoteOf !== null) react(post.person, post.quoteOf, "quote", post.postedAt, post.seenAt);
   }
-  for (const { actor, kind, post, at, observedAt } of raw.interactions) {
-    if (post !== null && postIndex.has(post)) react(accounts[account(actor)]!.person, postIndex.get(post)!, kind, at, observedAt);
+  for (const { actor, kind, post, product, via, at, observedAt } of raw.interactions) {
+    const { person } = accounts[account(actor)]!;
+    if (post !== null && postIndex.has(post)) react(person, postIndex.get(post)!, kind, at, observedAt);
+    if (product !== null) people[person]!.did.push({ kind, product, via: via === null ? null : (postIndex.get(via) ?? null), at, seenAt: observedAt });
   }
 
   for (const { post, account: of, metric, value, observedAt } of raw.observations) {
