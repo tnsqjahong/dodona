@@ -47,13 +47,16 @@ gather(batches, own): Raw           // 형식에 맞는 파일들을 하나로. 
 knowable(raw, t)                    // t까지 관측된 것만
 build(raw): Facts                   // 회사, 사람, 연결. 일어난 일만
 estimate(facts, { formulas, more }): World  // 사실 + 추정. 식과 변수를 더 줄 수 있다
+loreOf(world), packLore, unpackLore // 배운 것만 떼어 낸다. 자료가 아무리 많아도 작다
+recall(facts, lore): World          // 배운 것은 그대로 두고, 지금까지 아는 것을 모두 담은 월드
+stageOf(facts)                      // 다시 배울 때가 되면 달라지는 말
 pack(world), unpack(bytes)          // 다 세운 월드를 저장하고 다시 연다
 compare(world, candidates, hours, goal)  // 후보마다 누가 움직이고 숫자가 얼마나 되나
-score(raw)                          // 숨긴 글로 채점. stretchOf와 summedUp으로 나눠서도 한다
+score(raw)                          // 숨긴 글로 채점. testsOf, mark, summedUp으로 나눠서도 한다
 watch(facts)                        // 다음에 볼 사람, 회사와 가까운 순서
 newsSince(before, facts)            // 그때의 월드가 예상한 것보다 크게 넘친 글과 사람
 waiting(facts)                      // 회사에 말을 걸고 답을 못 받은 사람
-openings(world, account, where, hours, most)  // 어디에, 언제 하면 많이 움직이나
+openings(world, account, where, hours, most, best)  // 어디에, 언제 하면 많이 움직이나
 mapOf(facts, count)                 // 관계 지도
 learned(world.people)               // 월드가 배운 값
 cameOf(facts, posts)                // 그 글에 온 사람 한 명 한 명
@@ -70,8 +73,14 @@ record(kept)                        // 지금까지의 예측이 얼마나 맞�
 
 **사람이 어떻게 움직이는지에 손으로 정한 값이 없다.** 무엇이 얼마나 중요한지, 얼마나 봐야 그 사람답다고 할지, 지난
 일을 얼마나 빨리 잊을지까지 모두 변수이고, 값은 **지난 일을 바로 그 전까지의 자료로
-맞혀 보았을 때 가장 잘 맞는 것**이다. 자료가 들어올 때마다 처음부터 다시 정해지므로,
-쌓일수록 스스로 나아진다. 정말 나아지는지는 `score`의 `over`가 기간별로 보여준다.
+맞혀 보았을 때 가장 잘 맞는 것**이다. 자료가 쌓이면 처음부터 다시 정해지므로,
+쌓일수록 스스로 나아진다. 정말 나아지는지는 `score`의 `over`가 자료가 두 배가 될 때마다 보여준다.
+
+**아는 것과 배운 것은 다르다.** 누가 무엇을 했는지는 새로 볼 때마다 달라지고, 사람과 숫자가 어떻게
+움직이는지는 모든 자료에서 함께 배우므로 조금 더 본다고 거의 달라지지 않는다. 그래서 아는 것은
+언제나 지금까지의 전부이고(`recall`), 배운 것은 어느 한 종류의 자료라도 충분히 늘거나 처음 보는
+종류가 나타났을 때 전부 다시 배운다(`stageOf`). 그사이의 답은 새로 배운 것과 같아야 한다
+(`test/recall.test.ts`). 과거의 월드를 물을 때도 그때까지 배운 것만 쓴다.
 
 사람이 정하는 것은 둘이다. 얼마나 확실해야 확실하다고 할지(`SURE`, 80%), 그리고 계산을
 얼마나 촘촘히 할지다. 촘촘함은 `fine.ts` 한곳에 있고, 두 배로 촘촘히 해도 답이 같은지 테스트한다.

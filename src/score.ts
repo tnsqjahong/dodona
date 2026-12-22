@@ -1,14 +1,15 @@
 // How right the world is: it is built from the past, asked about posts it has
 // not seen, and marked against what then happened. Always next to the simplest
 // guess that needs no world.
-import { build, type Post } from "./facts.ts";
+import { build, type Facts, type Post } from "./facts.ts";
 import { FINE } from "./fine.ts";
 import { asker } from "./later.ts";
 import { learned, type Likely } from "./people.ts";
 import { knowable, type Raw } from "./raw.ts";
 import { above, mean, someOf, SURE, under } from "./solve.ts";
+import { step } from "./stage.ts";
 import { ageOf } from "./totals.ts";
-import { estimate } from "./world.ts";
+import { estimate, type World } from "./world.ts";
 
 export type Marks = {
   /**
@@ -23,7 +24,7 @@ export type Marks = {
   /** Of two posts by one account, how often the larger was named. A coin gets 0.5. */
   pairs: { channel: string; metric: string; pairs: number; world: number }[];
 };
-/** `over`: the same marks one stretch of time after another, each on a world that ends where the stretch begins, and what that world had learned by then. */
+/** `over`: the same marks one stretch of time after another, each twice as long as the one before, on a world that ends where the stretch begins; and what that world had learned by then. */
 export type Score = Marks & { over: (Marks & { from: string; learned: ReturnType<typeof learned> | null })[] };
 
 type Rows = {
@@ -43,28 +44,42 @@ const median = (values: number[]) => {
 /** One stretch of time: what came of the posts asked about, and what the world asked had learned by then. */
 export type Stretch = Rows & { from: string; learned: ReturnType<typeof learned> | null };
 
-/** Splits posts into `parts` by when they were first seen; each part after the first is asked of a world that ends before it. */
-export function score(raw: Raw, parts = PARTS): Score {
-  return summedUp(Array.from({ length: parts - 1 }, (_, i) => stretchOf(raw, i + 1, parts)));
-}
-/** How many parts, where nobody says. */
-export const PARTS = 5;
+type Dated = Post & { postedAt: number };
+/** What is to be asked: a world that ends at `cut`, about the posts that came after it. `state`: another once so much more came of them that it is worth asking again. */
+export type Test = { cut: number; posts: Dated[]; state: string };
+/** How many times back it is asked, where nobody says. */
+export const TIMES = 4;
 
-/** One part alone, from 1: each takes a world of its own, and they can be worked out one by one. Null where nothing falls into it. */
-export function stretchOf(raw: Raw, part: number, parts = PARTS): Stretch | null {
+/**
+ * Each time there were twice as many posts, the world as it was then is asked
+ * about all that came until there were twice as many again; the last about all
+ * since. So what was asked once stays asked, however much is seen after. `times`:
+ * how many such times at most, the last ones.
+ */
+export function testsOf(all: Facts, times = TIMES): Test[] {
+  const dated = all.posts.filter((post): post is Dated => post.postedAt !== null).sort((a, b) => a.seenAt - b.seenAt || a.id.localeCompare(b.id));
+  const tests: Test[] = [];
+  for (let from = 1; from < dated.length; from *= 2) {
+    const posts = dated.slice(from, 2 * from);
+    const came = posts.reduce((sum, { numbers, reactors }) => sum + reactors.size + [...numbers.values()].reduce((all, readings) => all + readings.length, 0), posts.length);
+    tests.push({ cut: posts[0]!.seenAt - 1, posts, state: `${posts[0]!.id} ${step(came)}` });
+  }
+  return tests.slice(-times);
+}
+
+export function score(raw: Raw, times = TIMES): Score {
   const all = build(knowable(raw, Infinity));
-  const dated = all.posts.filter((post): post is Post & { postedAt: number } => post.postedAt !== null)
-    .sort((a, b) => a.seenAt - b.seenAt);
+  return summedUp(testsOf(all, times).map((test) => mark(estimate(build(knowable(raw, test.cut))), all, test)));
+}
+
+/** Asks a world that ends at the test's `cut`. `all`: everything there is to know, also what came later. */
+export function mark(world: World, all: Facts, { cut, posts: asking }: Test): Stretch {
+  const { facts } = world;
   const into = <T>(map: Map<string, T[]>, key: string, value: T) => {
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(value);
   };
 
-  const [from, to] = [Math.floor((part * dated.length) / parts), Math.floor(((part + 1) * dated.length) / parts)];
-  if (from === 0 || from >= to) return null;
-  const cut = dated[from]!.seenAt - 1;
-  const facts = build(knowable(raw, cut));
-  const world = estimate(facts);
   const stretch = { from: new Date(cut).toISOString(), learned: world.people && learned(world.people), who: [], people: [], does: [], numbers: [], pairs: [] } as Stretch;
   const { who, people, does, numbers, pairs } = stretch;
   const ask = asker(world, all);
@@ -90,8 +105,8 @@ export function stretchOf(raw: Raw, part: number, parts = PARTS): Stretch | null
   const asked = new Map<string, { metric: string; at: number; expected: number; actual: number }[]>();
 
   // Enough of them to tell; each account's last ones in a row, so that one can be held against the next.
-  const some = new Set(someOf([...Map.groupBy(dated.slice(from, to), ({ account }) => account).values()], FINE.marks));
-  for (const post of dated.slice(from, to).filter((post) => some.has(post))) {
+  const some = new Set(someOf([...Map.groupBy(asking, ({ account }) => account).values()], FINE.marks));
+  for (const post of asking.filter((post) => some.has(post))) {
     const answer = ask(post);
     if (!answer) continue;
     const { account, likely, reacted, did } = answer;
@@ -142,9 +157,8 @@ export function stretchOf(raw: Raw, part: number, parts = PARTS): Stretch | null
   return stretch;
 }
 
-/** All parts together, and each in turn. */
-export function summedUp(parts: (Stretch | null)[]): Score {
-  const stretches = parts.filter((part) => part !== null);
+/** All stretches together, and each in turn. */
+export function summedUp(stretches: Stretch[]): Score {
   return {
     ...marks({
       who: stretches.flatMap(({ who }) => who), people: stretches.flatMap(({ people }) => people), does: stretches.flatMap(({ does }) => does),

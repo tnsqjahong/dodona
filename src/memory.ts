@@ -43,7 +43,7 @@ type Self = {
 export type Memory = {
   selves: Map<number, Self>;
   /** Channel -> posts whose reactors were seen, and what was done about them. */
-  channels: Map<string, { posts: number; drew: Tally; people: Set<number> }>;
+  channels: Map<string, { posts: number; drew: Tally; people: number[] }>;
   /** Author -> their posts whose reactors were seen, and what those drew. */
   authors: Map<number, { posts: number; drew: Tally }>;
   /** All that was posted, all that something was done about, and that again for each kind. */
@@ -104,15 +104,18 @@ const kept = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   return map.get(key)!;
 };
 
+/** Whether someone was seen on a channel. */
+export const isOn = (memory: Memory, person: number, channel: string): boolean => memory.selves.get(person)?.channels.has(channel) ?? false;
+
 /** Someone is seen on a channel. `at`: null when the hour was not. */
 function arrive(memory: Memory, person: number, channel: string, at: number | null, by: number): Self {
   const me = kept(memory.selves, person, (): Self => ({
     channels: new Map(), acts: tally(), ties: new Map(), bonds: new Map(), did: new Map(), loved: heap(), day: [0, 0], week: [0, 0], active: 0, last: 0,
   }));
-  const here = kept(memory.channels, channel, () => ({ posts: 0, drew: tally(), people: new Set<number>() }));
+  const here = kept(memory.channels, channel, () => ({ posts: 0, drew: tally(), people: [] as number[] }));
   if (!me.channels.has(channel)) {
     me.channels.set(channel, { since: here.posts, reacted: 0 });
-    here.people.add(person);
+    here.people.push(person);
   }
   if (at !== null) {
     const [day, week] = [turn(at, DAY), turn(at, WEEK)];
@@ -224,7 +227,7 @@ export function counter(memory: Memory, post: Encounter, kinds: Kinds): { counts
   const here = memory.channels.get(post.channel)!;
   const [posts, reactions] = [here.posts / now, here.drew.all / now];
   const perPost = (reactions + 1) / (posts + 1);
-  const usual = perPost / Math.max(here.people.size, 1);
+  const usual = perPost / Math.max(here.people.length, 1);
   const [day, week] = [turn(post.at, DAY), turn(post.at, WEEK)];
   const { posted, loved, active } = memory;
   const near = (words: Float64Array, { words: sum, texts }: Heap) => (texts > 0 ? dot(words, sum) / texts : 0);
@@ -242,7 +245,13 @@ export function counter(memory: Memory, post: Encounter, kinds: Kinds): { counts
   const [crowdDay, crowdWeek] = active > 0 ? [dot(day, memory.day) / active, dot(week, memory.week) / active] : [0, 0];
 
   /** All, and then each kind. */
-  const each = (of: Tally | undefined): number[] => [(of?.all ?? 0) / now, ...kinds.doing.map((kind) => (of?.kinds.get(kind) ?? 0) / now)];
+  const none = [0, ...kinds.doing.map(() => 0)];
+  const each = (of: Tally | undefined): number[] => {
+    if (!of) return none;
+    const all = [of.all / now];
+    for (const kind of kinds.doing) all.push((of.kinds.get(kind) ?? 0) / now);
+    return all;
+  };
   let shared: Pick<Acts, "all" | "author" | "near" | "crowd" | "looks"> | undefined;
   const alike = () => (shared ??= {
     all: each(here.drew), author: each(theirs?.drew), crowd: air?.crowd ?? 0,
@@ -258,7 +267,7 @@ export function counter(memory: Memory, post: Encounter, kinds: Kinds): { counts
         reacted: (mine?.reacted ?? 0) / now, chances: mine ? (here.posts - mine.since) / now : 0, usual,
         toAuthor: (me.ties.get(post.person)?.all ?? 0) / now, byAuthor, back: (author?.ties.get(person)?.all ?? 0) / now,
         drew: (theirs?.drew.all ?? 0) / now, perPost,
-        words: air && { own: dot(post.words!, me.loved.words) / liked, seen: me.loved.texts / liked, ...air },
+        words: air && { own: me.loved.texts > 0 ? dot(post.words!, me.loved.words) / liked : 0, seen: me.loved.texts / liked, crowd: air.crowd, usual: air.usual },
         day: dot(day, me.day) / now, week: dot(week, me.week) / now, active: me.active / now, crowdDay, crowdWeek,
         looks: looks.map((look) => look && { own: (me.loved.looks.get(look.look) ?? 0) / liked, seen: me.loved.count / liked, crowd: look.crowd, usual: look.usual }),
         to: kinds.bonds.map((kind) => bondOf(me.bonds.get(kind)?.get(post.person))), from: kinds.bonds.map((kind) => bondOf(author?.bonds.get(kind)?.get(person))),
@@ -269,7 +278,8 @@ export function counter(memory: Memory, post: Encounter, kinds: Kinds): { counts
     },
     acts: (person) => {
       const me = memory.selves.get(person)!;
-      return { ...alike(), own: each(me.acts), tie: each(me.ties.get(post.person)) };
+      const { all, author, near, crowd, looks } = alike();
+      return { all, author, near, crowd, looks, own: each(me.acts), tie: each(me.ties.get(post.person)) };
     },
   };
 }

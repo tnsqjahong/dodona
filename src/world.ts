@@ -2,16 +2,16 @@
 import { deserialize, serialize } from "node:v8";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { airOf } from "./air.ts";
-import { lastBefore, saidBy, thereAt, type Facts } from "./facts.ts";
+import { lastBefore, saidBy, spansOf, thereAt, type Facts } from "./facts.ts";
 import { FINE } from "./fine.ts";
-import { featuresIn, type Feature } from "./features.ts";
+import { featuresIn, type Feature, type Places } from "./features.ts";
 import { FORMULAS, together, type Formula, type Voice } from "./formulas.ts";
 import { appear, encounter, react, type Memory } from "./memory.ts";
 import { carriersOf, type Followers } from "./passing.ts";
 import type { Traits } from "./raw.ts";
-import { crowdOf, fitPeople, followersAt, standing, stirOf, whoReacts, type Likely, type People } from "./people.ts";
+import { crowdOf, eachAlone, fitPeople, followersAt, knowPeople, learnedOf, standing, stirOf, whoReacts, type Before, type Likely, type People, type PeopleLore } from "./people.ts";
 import { cholesky, normal, random, SURE, under, type Guess } from "./solve.ts";
-import { crowdMatters, fitTotals, forecast, onward, sketchesOf, sketchOf, type Context, type Sketch, type Totals } from "./totals.ts";
+import { crowdMatters, fitTotals, forecast, goesBy, knowTotals, onward, sketchesOf, sketchOf, type Context, type Sketch, type Totals, type TotalsLore } from "./totals.ts";
 
 const HOUR = 3_600_000;
 
@@ -21,6 +21,23 @@ export type World = Context & {
   /** The equation of one metric, worked out when first asked for; null while the data cannot tell. */
   totals: (channel: string, metric: string) => Totals | null;
   people: People | null;
+  lore: Lore;
+};
+
+/**
+ * What was learned, apart from what is known: how to read people and numbers,
+ * and which formulas are to be believed how far. It is learned from all that is
+ * known at a time, holds for whatever is seen after, and is learned anew once
+ * there is so much more to learn from that it could be another (`stageOf`).
+ */
+export type Lore = {
+  /** What may matter, by name, and how it is told. */
+  spans: number[];
+  places: Places;
+  names: Pick<Feature, "name" | "varies" | "word">[];
+  people: PeopleLore | null;
+  /** [channel, metric] -> how that number goes, as far as it was asked for (`loreOf`); null where the data could not tell. */
+  totals: Map<string, TotalsLore | null>;
 };
 
 /** One thing the company could do. Every field is required; null says there is none. */
@@ -66,59 +83,108 @@ export type Comparison = {
 /** `formulas`: those to choose from in saying who comes. `more`: variables of your own, on top of whatever the data tells by itself. */
 export type Ways = { formulas?: Formula[]; more?: (facts: Facts) => Feature[] };
 
+/** The world, everything learned from these facts and nothing else. */
 export function estimate(facts: Facts, { formulas = FORMULAS, more = () => [] }: Ways = {}): World {
-  const features = [...featuresIn(facts), ...more(facts)];
-  return worldFrom(facts, features, fitPeople(facts, features, formulas), new Map(), formulas);
+  const [spans, places]: [number[], Places] = [spansOf(facts), new Map()];
+  const features = [...featuresIn(facts, spans, places), ...more(facts)];
+  const people = fitPeople(facts, features, formulas);
+  const lore: Lore = { spans, places, names: features.map(({ name, varies, word }) => ({ name, varies, word })), people: people && learnedOf(people), totals: new Map() };
+  return worldFrom(facts, features, people, lore, new Map(), (context, sketches, channel, metric) => {
+    const model = fitTotals(context, sketches, channel, metric, formulas);
+    lore.totals.set(nameOf(channel, metric), model && goesBy(model));
+    return model;
+  });
+}
+/** All that a world has learned. */
+export function loreOf(world: World): Lore {
+  allOf(world);
+  return world.lore;
 }
 
-/** `fitted`: the equations worked out already. */
-function worldFrom(facts: Facts, features: Feature[], people: People | null, fitted: Map<string, Totals | null>, formulas: Formula[]): World {
+/** The world with all that is known by now, read as was learned before. `ways`: the same it was learned with. */
+export function recall(facts: Facts, lore: Lore, { formulas = FORMULAS, more = () => [] }: Ways = {}): World {
+  const features = featuresBy(facts, lore, more);
+  return worldFrom(facts, features, lore.people && knowPeople(facts, lore.people, features), lore, new Map(), asLearned(lore));
+}
+const asLearned = ({ totals }: Lore): Work => (context, sketches, channel, metric) => {
+  const before = totals.get(nameOf(channel, metric));
+  return before ? knowTotals(context, sketches, channel, before) : null;
+};
+
+/** The variables that were learned of. One that nothing is told of any more is not seen, and one that is new has nothing to say yet. */
+function featuresBy(facts: Facts, { spans, places, names }: Lore, more: NonNullable<Ways["more"]>): Feature[] {
+  const now = new Map([...featuresIn(facts, spans, places), ...more(facts)].map((feature) => [feature.name, feature]));
+  return names.map((each) => ({ ...each, read: now.get(each.name)?.read ?? (() => null) }));
+}
+
+const nameOf = (channel: string, metric: string) => JSON.stringify([channel, metric]);
+
+/** Works out one equation. */
+type Work = (context: Context, sketches: Map<number, Sketch>, channel: string, metric: string) => Totals | null;
+/** `known`: the equations worked out already. */
+function worldFrom(facts: Facts, features: Feature[], people: People | null, lore: Lore, known: Map<string, Totals | null>, work: Work): World {
   const metrics = new Map([...Map.groupBy(facts.posts, ({ channel }) => channel)].flatMap(([channel, posts]) => {
     const names = [...new Set(posts.flatMap(({ numbers }) => [...numbers.keys()]))].sort();
     return names.length > 0 ? [[channel, names] as const] : [];
   }));
   // What differs from person to person says nothing of a number that all make together.
-  const context: Context = { facts, said: saidBy(facts), air: airOf(facts), features: features.filter(({ varies }) => varies === "post" || varies === "author") };
+  const context: Context = { facts, said: saidBy(facts), air: airOf(facts, lore.spans), features: features.filter(({ varies }) => varies === "post" || varies === "author") };
   let sketches: Map<number, Sketch> | undefined;
   const totals = (channel: string, metric: string) => {
-    const name = JSON.stringify([channel, metric]);
-    if (!fitted.has(name)) fitted.set(name, fitTotals(context, sketches ??= sketchesOf(context, people?.crowds ?? new Map()), channel, metric, formulas));
-    return fitted.get(name)!;
+    const name = nameOf(channel, metric);
+    if (!known.has(name)) known.set(name, work(context, sketches ??= sketchesOf(context, people?.crowds ?? new Map()), channel, metric));
+    return known.get(name)!;
   };
-  return { ...context, metrics, totals, people };
+  return { ...context, metrics, totals, people, lore };
 }
 
+// What was learned is plain data; what reads it is made again when it is opened.
+const bare = ({ people, totals, ...rest }: Lore) => ({
+  ...rest, people: people && { ...people, odds: null, doing: people.doing.map((each) => ({ ...each, odds: null })) },
+  totals: new Map([...totals].map(([name, each]) => [name, each && { ...each, beyond: null }])),
+});
+function readable({ people, totals, ...rest }: ReturnType<typeof bare>, formulas: Formula[]): Lore {
+  const read = ({ said }: { said: Voice[] }) => together(formulas, said);
+  return {
+    ...rest, people: people && { ...people, odds: read(people), doing: people.doing.map((each) => ({ ...each, odds: read(each) })) },
+    totals: new Map([...totals].map(([name, each]) => [name, each && { ...each, beyond: read(each) }])),
+  };
+}
+const squeezed = (value: unknown): Uint8Array => gzipSync(serialize(value), { level: 1 });
+/** Every equation there is, also those not asked for yet. */
+const allOf = ({ metrics, totals }: World) => [...metrics].flatMap(([channel, names]) => names.map((metric) => [nameOf(channel, metric), totals(channel, metric)] as const));
+
+/** What was learned, as bytes: little, however much is known. */
+export const packLore = (lore: Lore): Uint8Array => squeezed(bare(lore));
+export const unpackLore = (bytes: Uint8Array, { formulas = FORMULAS }: Ways = {}): Lore => readable(deserialize(gunzipSync(bytes)), formulas);
+
 /** A world as bytes, everything worked out, to be kept and asked again later without building it anew. */
-export function pack({ facts, metrics, totals, people }: World): Uint8Array {
-  // What was learned is plain data; what reads it is made again when it is opened.
-  const fitted = new Map([...metrics].flatMap(([channel, names]) => names.map((metric) => {
-    const model = totals(channel, metric);
-    return [JSON.stringify([channel, metric]), model && { ...model, beyond: null }] as const;
-  })));
-  const plain = people && { ...people, odds: null, features: null, doing: people.doing.map((each) => ({ ...each, odds: null })) };
-  return gzipSync(serialize({ facts, people: plain, fitted }), { level: 1 });
+export function pack(world: World): Uint8Array {
+  const known = new Map(allOf(world).map(([name, model]) => [name, model && { explanations: model.explanations, accounts: model.accounts }]));
+  const { facts, people, lore } = world;
+  return squeezed({ facts, lore: bare(lore), people: people && { memory: people.memory, crowds: people.crowds }, known });
 }
 
 /** `ways`: the same it was estimated with. */
 export function unpack(bytes: Uint8Array, { formulas = FORMULAS, more = () => [] }: Ways = {}): World {
-  const { facts, people, fitted } = deserialize(gunzipSync(bytes)) as { facts: Facts; people: People | null; fitted: Map<string, Totals | null> };
-  const features = [...featuresIn(facts), ...more(facts)];
-  const read = ({ said }: { said: Voice[] }) => together(formulas, said);
-  for (const model of fitted.values()) if (model) model.beyond = read(model);
-  return worldFrom(facts, features, people && { ...people, features, odds: read(people), doing: people.doing.map((each) => ({ ...each, odds: read(each) })) }, fitted, formulas);
+  const { facts, people, known, ...rest } = deserialize(gunzipSync(bytes)) as {
+    facts: Facts; lore: ReturnType<typeof bare>; people: Pick<People, "memory" | "crowds"> | null; known: Map<string, Pick<Totals, "explanations" | "accounts"> | null>;
+  };
+  const lore = readable(rest.lore, formulas);
+  const features = featuresBy(facts, lore, more);
+  return worldFrom(facts, features, people && { ...lore.people!, ...people, features }, lore, new Map([...known].map(([name, each]) => [name, each && { ...lore.totals.get(name)!, ...each }])), asLearned(lore));
 }
 
 /** The equation for one metric, if it can speak of this account. */
 export function modelOf(world: World, channel: string, metric: string, account: number): Totals | null {
   const model = world.totals(channel, metric);
-  return model && (model.only === null || model.only === account) ? model : null;
+  return model && (model.only === null || model.only === world.facts.accounts[account]!.id) ? model : null;
 }
 
 type Planned = { sketch: Sketch; channel: string; at: number; likely: Likely[] };
 
-/** One action as the people and the numbers meet it. */
-function meet(world: Context, action: Action, people: People | null, followers?: Followers) {
-  const { facts, said } = world;
+/** One action as people meet it. */
+function appears({ facts, said }: Context, action: Action) {
   const account = facts.accounts.findIndex(({ id }) => id === action.account);
   const actor = facts.accounts[account];
   if (!actor || actor.person < 0) throw new Error(`account not in this world: ${action.account}`);
@@ -129,7 +195,17 @@ function meet(world: Context, action: Action, people: People | null, followers?:
     // Answering something never seen: it is an answer, and nobody is known to be there.
     there: action.replyTo === null ? null : answers ? thereAt(answers, action.at) : new Set<number>(),
   });
-  const likely = people ? whoReacts(people, met, followers) : [];
+  return { account, actor, answers, met };
+}
+
+/** How many would come to it of their own accord. `before`: as in `eachAlone`. */
+export const comeAlone = (world: World, action: Action, before?: Before): number =>
+  (world.people ? eachAlone(world.people, appears(world, action).met, before) : []).reduce((sum, { alone }) => sum + alone, 0);
+
+/** One action as the people and the numbers meet it. */
+function meet(world: Context, action: Action, people: People | null, followers?: Followers, before?: Before) {
+  const { account, actor, answers, met } = appears(world, action);
+  const likely = people ? whoReacts(people, met, followers, before) : [];
   const sketch = sketchOf(world, {
     account, channel: actor.channel, at: action.at, text: action.text, format: action.format, traits: action.traits ?? {},
     reply: action.replyTo !== null, quote: false, answers,
@@ -143,16 +219,16 @@ export function rangeOf(guess: Guess): Range {
   return { low: at((1 - SURE) / 2), middle: at(0.5), high: at((1 + SURE) / 2) };
 }
 
-/** What a single action would do by `hours` after it. `followers`: who comes along with whom, when that was worked out already. */
-export function outlook(world: World, action: Action, hours: number, followers?: Followers) {
-  const { account, channel, likely, sketch } = meet(world, action, world.people, followers);
+/** What a single action would do by `hours` after it. `followers` and `before`: as in `whoReacts`. */
+export function outlook(world: World, action: Action, hours: number, followers?: Followers, before?: Before) {
+  const { account, channel, likely, sketch } = meet(world, action, world.people, followers, before);
   const age = Math.log(hours);
   return {
     likely,
     numbers: (world.metrics.get(channel) ?? []).flatMap((metric): Change["numbers"] => {
       const model = modelOf(world, channel, metric, account);
       if (!model) return [];
-      return [{ channel, metric, range: rangeOf(onward(model, world.facts, sketch, [], age)) }];
+      return [{ channel, metric, range: rangeOf(onward(model, sketch, [], age)) }];
     }),
   };
 }
@@ -173,7 +249,7 @@ function play(world: World, actions: Action[]) {
     if (memory) {
       const { brings, kinds } = people!;
       if (brings) {
-        const comers = likely.map((each) => ({ ...each, stir: stirOf(brings, each) }));
+        const comers = likely.map((each) => ({ ...each, stir: stirOf(brings, each.does) }));
         for (const [person, more] of carriersOf(comers, followersAt({ ...people!, memory }, channel, met.at))) carries.set(person, (carries.get(person) ?? 0) + more);
       }
       for (const { person, chance, alone, does, why } of likely) {
@@ -215,10 +291,10 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
       const model = world.totals(channel, metric);
       if (!model) continue;
       // A candidate is left out where the number of one of its accounts cannot be spoken of.
-      const beyond = new Set(everything.flatMap(({ candidate, sketch }) => (model.only !== null && model.only !== sketch.account ? [candidate] : [])));
+      const beyond = new Set(everything.flatMap(({ candidate, sketch }) => (model.only !== null && model.only !== facts.accounts[sketch.account]!.id ? [candidate] : [])));
       const asked = everything.filter(({ candidate }) => !beyond.has(candidate));
       if (asked.length === 0) continue;
-      const explained = forecast(model, facts, asked).map((each) => ({ ...each, factor: cholesky(each.shared, asked.length) }));
+      const explained = forecast(model, asked).map((each) => ({ ...each, factor: cholesky(each.shared, asked.length) }));
       const means = asked.map((_, i) => explained.reduce((sum, each) => sum + each.means[i]!, 0) / explained.length);
       const speakers = new Map<number, number>();
       const next = random(1);

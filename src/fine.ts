@@ -5,14 +5,21 @@ export const FINE = {
   /** Numbers that a text, and all words told of posts and people, are written in. */
   text: 128,
   words: 128,
+  /** How many texts are kept at hand once they were written so. */
+  texts: 50_000,
   /** Reactions looked at over and over to find out how to read the past, and once that is known, to learn from it. */
   search: 1_500,
   learn: 20_000,
+  /** How many who did not come are looked at for each who did. */
+  others: 8,
   /** People looked at to say how much more than usual a post moves: of those who came, and of those who did not. */
   lift: 30,
   /** Posts looked at to say how far numbers spread, and asked about in each stretch of time when marking. */
   spread: 1_000,
   marks: 300,
+  /** Posts about which it is asked who came more often than was to be expected; and people asked about where only the number a post gets is looked at. */
+  asked: 100,
+  some: 500,
   /** Posts on which formulas compete to say how large numbers get. */
   contest: 3_000,
   /** How many sums are kept at hand while the best are looked for. */
@@ -35,6 +42,8 @@ export const FINE = {
   held: 5,
   /** Cases on which it is shown how much each variable matters. */
   shown: 500,
+  /** By how much one kind of thing must have grown before all is learned anew. */
+  anew: 0.5,
   /** Rounds in which the map comes to rest. */
   rest: 200,
 };

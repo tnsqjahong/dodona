@@ -2,10 +2,11 @@
 // company, and where and when one more post would move most.
 import type { Facts, Post } from "./facts.ts";
 import { asker } from "./later.ts";
-import { followersAt } from "./people.ts";
+import { followersAt, type Before } from "./people.ts";
 import type { Followers } from "./passing.ts";
 import { above, countTail, striking } from "./solve.ts";
-import { outlook, rangeOf, type Change, type Mover, type Range, type World } from "./world.ts";
+import { FINE } from "./fine.ts";
+import { comeAlone, outlook, rangeOf, type Change, type Mover, type Range, type World } from "./world.ts";
 
 const HOUR = 3_600_000;
 const companyOf = ({ accounts }: Facts) => new Set(accounts.filter(({ company }) => company).map(({ person }) => person));
@@ -48,22 +49,26 @@ export function newsSince(before: World, facts: Facts): News {
   const crowd = new Map<number, { expected: number; came: number }>();
   const strangers = new Map<number, number>();
   let usual = 0;
+  // Who comes is asked about some of the posts since, each standing for those passed over; how many times each came is counted over all.
+  const here = new Set(before.facts.posts.map(({ id }) => id));
+  const fresh = facts.posts.filter((post) => post.postedAt !== null && post.reactors.size > 0 && !here.has(post.id)).sort((a, b) => a.postedAt! - b.postedAt!);
+  const every = Math.max(1, fresh.length / FINE.asked);
+  const some = new Set(Array.from({ length: Math.min(fresh.length, FINE.asked) }, (_, i) => fresh[Math.floor(i * every)]!));
   for (const post of facts.posts) {
     if (post.postedAt === null) continue;
-    const asked = ask(post as Post & { postedAt: number });
+    const asked = ask(post as Post & { postedAt: number }, some.has(post));
     if (!asked) continue;
     for (const { metric, guess, actual } of asked.numbers) {
       numbers.push({ post: post.id, metric, foretold: rangeOf(guess), actual: Math.expm1(actual), luck: above(guess, actual) });
     }
     // Where nobody was seen reacting, it is not known that nobody did.
-    if (!asked.likely?.length || post.reactors.size === 0) continue;
-    for (const { person, chance } of asked.likely) {
-      if (!crowd.has(person)) crowd.set(person, { expected: 0, came: 0 });
-      const row = crowd.get(person)!;
-      row.expected += chance;
-      if (asked.reacted.has(person)) row.came += 1;
-      usual += chance / asked.likely.length;
+    if (post.reactors.size === 0 || here.has(post.id)) continue;
+    const of = (person: number) => { if (!crowd.has(person)) crowd.set(person, { expected: 0, came: 0 }); return crowd.get(person)!; };
+    for (const { person, chance } of asked.likely ?? []) {
+      of(person).expected += every * chance;
+      usual += (every * chance) / asked.likely!.length;
     }
+    for (const person of asked.reacted) of(person).came += 1;
     for (const person of post.reactors.keys()) if (!knew.has(person)) strangers.set(person, (strangers.get(person) ?? 0) + 1);
   }
   const accountsOf = ({ people, accounts }: Facts, person: number) => people[person]!.accounts.map((i) => accounts[i]!.id);
@@ -102,14 +107,29 @@ export type Opening = {
   people: Pick<Mover, "accounts" | "chance" | "why">[];
 };
 
-/** What one more post by this account would do, its words left open: at each of these times, or as an answer to each of these posts. `most`: how many of those expected to name. */
-export function openings(world: World, account: string, where: { at: number; post: string | null }[], hours: number, most: number): Opening[] {
+/**
+ * What one more post by this account would do, its words left open: at each of
+ * these times, or as an answer to each of these posts. `most`: how many of those
+ * expected to name. `best`: how many of these to work out, those to which most
+ * come of their own accord; all where nothing is said.
+ */
+export function openings(world: World, account: string, where: { at: number; post: string | null }[], hours: number, most: number, best = where.length): Opening[] {
   const met = firstMet(world.facts);
   // The same people, as far as anyone has looked: who comes along with whom is the same for all of these.
   const actor = world.facts.accounts.find(({ id }) => id === account);
   const followers: Followers = world.people && actor ? followersAt(world.people, actor.channel, world.facts.at) : new Map();
-  return where.map(({ at, post }) => {
-    const { likely, numbers } = outlook(world, { account, at, text: null, format: null, replyTo: post }, hours, followers);
+  // At one and the same time the words, still open, are the same too.
+  const before = new Map<string, Before>();
+  const kept = ({ at, post }: (typeof where)[number]) => {
+    const alike = `${at} ${post === null}`;
+    if (!before.has(alike)) before.set(alike, new Map());
+    return before.get(alike)!;
+  };
+  const open = ({ at, post }: (typeof where)[number]) => ({ account, at, text: null, format: null, replyTo: post });
+  const some = best >= where.length ? where : where.map((each) => ({ each, come: comeAlone(world, open(each), kept(each)) })).sort((a, b) => b.come - a.come).slice(0, best).map(({ each }) => each);
+  return some.map((each) => {
+    const { at, post } = each;
+    const { likely, numbers } = outlook(world, open(each), hours, followers, kept(each));
     return {
       post, at, numbers,
       named: likely.reduce((sum, { chance }) => sum + chance, 0),

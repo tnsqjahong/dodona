@@ -20,16 +20,19 @@ export const held = (own: number, seen: number, usual: number, firm: number) => 
 
 /** Reads what was done into `x` for the kind at `k`: first 1, then `ACTS`, and then whatever else is known of person and post (`rest`). */
 export function readActs(acts: Acts, k: number, firm: number, answer: number, rest: ArrayLike<number> = []): Float32Array {
-  const share = ([all, ...kinds]: number[], usual: number) => logit(held(Math.min(kinds[k]!, all!), all!, usual, firm));
+  const share = (of: number[], usual: number) => logit(held(Math.min(of[k + 1]!, of[0]!), of[0]!, usual, firm));
   const usual = (Math.min(acts.all[k + 1]!, acts.all[0]!) + 0.5) / (acts.all[0]! + 1);
   const [plain, own] = [logit(usual), share(acts.own, usual)];
   const near = acts.near?.[k];
   const x = new Float32Array(SIZE + rest.length);
-  x.set([
-    1, own, share(acts.author, usual) - plain, share(acts.tie, held(Math.min(acts.own[k + 1]!, acts.own[0]!), acts.own[0]!, usual, firm)) - own,
-    near ? held(near.own, near.texts, acts.crowd, firm) - acts.crowd : 0,
-    acts.looks.reduce((sum, look) => sum + share(look, usual) - plain, 0), answer,
-  ]);
+  x[0] = 1;
+  x[1] = own;
+  x[2] = share(acts.author, usual) - plain;
+  // Who never did anything about this author does so as anywhere.
+  x[3] = acts.tie[0] === 0 ? 0 : share(acts.tie, held(Math.min(acts.own[k + 1]!, acts.own[0]!), acts.own[0]!, usual, firm)) - own;
+  x[4] = near ? held(near.own, near.texts, acts.crowd, firm) - acts.crowd : 0;
+  for (const look of acts.looks) x[5]! += share(look, usual) - plain;
+  x[6] = answer;
   x.set(rest, SIZE);
   return x;
 }

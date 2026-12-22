@@ -25,11 +25,14 @@ const sumOf = (cases: Case[], prior: number[], loss: Loss): Float64Array => {
   return found.get(cases)!;
 };
 
+/** As much of the weights as there is of what is seen. */
+const plainly = (weights: ArrayLike<number>, x: Float32Array) => { let all = 0; for (let i = 0; i < x.length; i++) all += weights[i]! * x[i]!; return all; };
+
 /** Everything adds up, each with its own weight. */
 export const sum: Formula<Float64Array> = {
   name: "sum",
   fit: sumOf,
-  read: (weights) => (x) => dot(weights, x),
+  read: (weights) => (x) => plainly(weights, x),
 };
 
 type Pairs = { weights: Float64Array; two: [number, number][]; middle: Float64Array; spread: Float64Array };
@@ -78,7 +81,11 @@ export const pairs: Formula<Pairs> = {
     const way = { two: tried.sort((a, b) => a.luck - b.luck).slice(0, FINE.pairs).map(({ two }) => two), middle, spread };
     return { ...way, weights: way.two.length === 0 ? plain : fitWeighed(cases.map((each) => ({ ...each, x: widened(way, each.x) })), [...prior, ...way.two.map(() => 0)], loss) };
   },
-  read: (learned) => (x) => dot(learned.weights, widened(learned, x)),
+  read: ({ weights, two, middle, spread }) => (x) => {
+    let all = plainly(weights, x);
+    for (let k = 0; k < two.length; k++) { const a = two[k]![0], b = two[k]![1]; all += weights[x.length + k]! * ((x[a]! - middle[a]!) / spread[a]!) * ((x[b]! - middle[b]!) / spread[b]!); }
+    return all;
+  },
 };
 
 /** Questions in the order they are asked: after the one at `k` comes `2k + 1` for no and `2k + 2` for yes, and after the last of them an answer. */
@@ -192,7 +199,7 @@ export const trees: Formula<{ base: Float64Array; made: Tree[] }> = {
       best = next;
     }
   },
-  read: ({ base, made }) => (x) => made.reduce((all, tree) => all + answer(tree, x), dot(base, x)),
+  read: ({ base, made }) => (x) => { let all = plainly(base, x); for (let k = 0; k < made.length; k++) all += answer(made[k]!, x); return all; },
 };
 
 export const FORMULAS: Formula[] = [sum, pairs, trees];
@@ -203,7 +210,7 @@ export type Voice = { name: string; off: number; say: number; learned: unknown }
 /** What they say together, each as far as it has a say. */
 export const together = (formulas: Formula[], said: Voice[]): Fitted => {
   const read = said.flatMap(({ name, say, learned }) => (say > 0 ? [{ say, of: formulas.find((each) => each.name === name)!.read(learned) }] : []));
-  return (x) => read.reduce((sum, { say, of }) => sum + say * of(x), 0);
+  return (x) => { let sum = 0; for (let i = 0; i < read.length; i++) sum += read[i]!.say * read[i]!.of(x); return sum; };
 };
 
 /** What they said together of one of the cases that came last, before it was shown to them, and what came. */

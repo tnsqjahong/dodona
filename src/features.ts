@@ -25,7 +25,13 @@ const by = <T extends { at: number }>(readings: T[] | undefined, at: number): T 
 
 const is = (word: string | null | undefined, wanted: string) => (word == null ? null : word === wanted ? 1 : 0);
 
-export function featuresIn(facts: Facts): Feature[] {
+/** A word, under the name it was told of; and all of them for each way of varying, in the order in which they get a place. */
+type Word = [name: string, said: string];
+export type Places = Map<Feature["varies"], Word[]>;
+const called = ([name, said]: Word) => `${name}: ${said}`;
+
+/** `spans`: over which times it is told how the world moved. `places`: filled with the words that get a place, or, where it is filled already, those that got one before. */
+export function featuresIn(facts: Facts, spans: number[] = spansOf(facts), places: Places = new Map()): Feature[] {
   const features: Feature[] = [];
   const add = (name: string, varies: Feature["varies"], read: Feature["read"]) => features.push({ name, varies, read });
   const told: Told[] = [];
@@ -67,7 +73,7 @@ export function featuresIn(facts: Facts): Feature[] {
   for (const [name, readings] of world.numbers) {
     const then = (at: number) => { const seen = by(readings, at); return seen ? scaled(seen.value) : null; };
     add(`world ${name}`, "post", ({ at }) => then(at));
-    for (const span of spansOf(facts)) {
+    for (const span of spans) {
       add(`world ${name}: change in ${span < 48 * HOUR ? `${span / HOUR} hours` : `${Math.round(span / (24 * HOUR))} days`}`, "post", ({ at }) => {
         const [now, before] = [then(at), then(at - span)];
         return now === null || before === null ? null : now - before;
@@ -77,7 +83,7 @@ export function featuresIn(facts: Facts): Feature[] {
   for (const [name, readings] of world.words) {
     told.push({ name: `world ${name}`, varies: "post", seen: readings.map(({ value }) => value), read: ({ at }) => by(readings, at)?.value ?? null });
   }
-  return [...features, ...placed(told)];
+  return [...features, ...placed(told, places)];
 }
 
 /** A word that may be told: `seen` is every time it was. */
@@ -89,22 +95,29 @@ type Told = { name: string; varies: Feature["varies"]; seen: string[]; read: (gi
  * place of its own; beyond that the rarest share places, each with a sign of its
  * own, so that they get in each other's way as little as can be.
  */
-function placed(told: Told[]): Feature[] {
+function placed(told: Told[], places: Places): Feature[] {
   return Array.from(Map.groupBy(told, ({ varies }) => varies), ([varies, all]) => {
-    const times = new Map<string, number>();
-    for (const { name, seen } of all) for (const word of seen) times.set(`${name}: ${word}`, (times.get(`${name}: ${word}`) ?? 0) + 1);
-    const sorted = [...times].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([word]) => word);
+    if (!places.has(varies)) {
+      const times = new Map<string, { word: Word; times: number }>();
+      for (const { name, seen } of all) {
+        for (const said of seen) {
+          const key = JSON.stringify([name, said]);
+          times.set(key, { word: [name, said], times: (times.get(key)?.times ?? 0) + 1 });
+        }
+      }
+      places.set(varies, [...times.values()].sort((a, b) => b.times - a.times || called(a.word).localeCompare(called(b.word))).map(({ word }) => word));
+    }
+    const sorted = places.get(varies)!;
     const own = sorted.length <= FINE.words ? sorted : sorted.slice(0, FINE.words / 2);
-    const features: Feature[] = own.map((word) => {
-      const { read, name } = all.find((each) => word.startsWith(`${each.name}: `) && each.seen.includes(word.slice(each.name.length + 2)))!;
-      return { name: word, varies, word: true, read: (given) => is(read(given), word.slice(name.length + 2)) };
-    });
+    const readOf = new Map(all.map(({ name, read }) => [name, read]));
+    const features: Feature[] = own.map(([name, said]) => ({ name: called([name, said]), varies, word: true, read: (given) => is(readOf.get(name)?.(given), said) }));
     if (own.length < sorted.length) {
-      const places = FINE.words - own.length;
-      const where = new Map(sorted.slice(own.length).map((word) => { const hash = hashOf(word); return [word, { place: (hash >>> 1) % places, sign: hash & 1 ? 1 : -1 }]; }));
-      for (let place = 0; place < places; place++) {
+      const free = FINE.words - own.length;
+      const where = new Map(sorted.slice(own.length).map((word) => { const hash = hashOf(called(word)); return [called(word), { place: (hash >>> 1) % free, sign: hash & 1 ? 1 : -1 }]; }));
+      for (let place = 0; place < free; place++) {
         features.push({ name: `${varies}: rare words ${place + 1}`, varies, word: true, read: (given) => all.reduce((sum, { name, read }) => {
-          const rare = where.get(`${name}: ${read(given)}`);
+          const said = read(given);
+          const rare = said === null ? undefined : where.get(called([name, said]));
           return rare?.place === place ? sum + rare.sign : sum;
         }, 0) });
       }

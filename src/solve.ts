@@ -6,12 +6,40 @@ export function cholesky(matrix: Float64Array, n: number): Float64Array {
   const l = new Float64Array(n * n);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j <= i; j++) {
-      let sum = matrix[i * n + j]!;
-      for (let k = 0; k < j; k++) sum -= l[i * n + k]! * l[j * n + k]!;
+      // Four sums side by side, for the processor to work on at once.
+      const [mine, other, whole] = [i * n, j * n, j - (j % 4)];
+      let [a, b, c, d] = [0, 0, 0, 0];
+      for (let k = 0; k < whole; k += 4) {
+        a += l[mine + k]! * l[other + k]!; b += l[mine + k + 1]! * l[other + k + 1]!;
+        c += l[mine + k + 2]! * l[other + k + 2]!; d += l[mine + k + 3]! * l[other + k + 3]!;
+      }
+      let sum = matrix[i * n + j]! - (a + b + c + d);
+      for (let k = whole; k < j; k++) sum -= l[mine + k]! * l[other + k]!;
       l[i * n + j] = i === j ? Math.sqrt(Math.max(sum, 1e-12)) : sum / l[j * n + j]!;
     }
   }
   return l;
+}
+
+/** Adds up `n` rows, each times itself and as much as `sharp` says, into the lower half of `into`: four at a time, which goes through memory once where one by one would four times. */
+export function addSquares(into: Float64Array, size: number, x: Float32Array | Float64Array, sharp: ArrayLike<number>, n: number) {
+  const whole = n - (n % 4);
+  for (let k = 0; k < whole; k += 4) {
+    const [a, b, c, d] = [k * size, (k + 1) * size, (k + 2) * size, (k + 3) * size];
+    const [e, f, g, h] = [sharp[k]!, sharp[k + 1]!, sharp[k + 2]!, sharp[k + 3]!];
+    for (let i = 0; i < size; i++) {
+      const [p, q, r, s] = [e * x[a + i]!, f * x[b + i]!, g * x[c + i]!, h * x[d + i]!];
+      if (p === 0 && q === 0 && r === 0 && s === 0) continue;
+      const line = i * size;
+      for (let j = 0; j <= i; j++) into[line + j]! += p * x[a + j]! + q * x[b + j]! + r * x[c + j]! + s * x[d + j]!;
+    }
+  }
+  for (let k = whole; k < n; k++) {
+    for (let i = 0; i < size; i++) {
+      const p = sharp[k]! * x[k * size + i]!;
+      if (p !== 0) for (let j = 0; j <= i; j++) into[i * size + j]! += p * x[k * size + j]!;
+    }
+  }
 }
 
 /** L⁻¹ b: its squared length is bᵀ M⁻¹ b. */
@@ -21,6 +49,23 @@ export function forward(l: Float64Array, n: number, b: ArrayLike<number>): Float
     let sum = b[i]!;
     for (let k = 0; k < i; k++) sum -= l[i * n + k]! * x[k]!;
     x[i] = sum / l[i * n + i]!;
+  }
+  return x;
+}
+
+/** Only the half of a factor that is anything, row after row, to be kept: there are many, and they are most of what a world weighs. */
+export function halfOf(l: Float64Array, n: number): Float32Array {
+  const half = new Float32Array((n * (n + 1)) / 2);
+  for (let i = 0, at = 0; i < n; i++) for (let j = 0; j <= i; j++) half[at++] = l[i * n + j]!;
+  return half;
+}
+/** `forward`, from what was kept. */
+export function forwardBy(half: Float32Array, b: ArrayLike<number>): Float64Array {
+  const x = new Float64Array(b.length);
+  for (let i = 0, at = 0; i < x.length; i++) {
+    let sum = b[i]!;
+    for (let k = 0; k < i; k++) sum -= half[at++]! * x[k]!;
+    x[i] = sum / half[at++]!;
   }
   return x;
 }
@@ -106,8 +151,8 @@ export function countTail(count: number, expected: number, seen = 1e9): number {
 export const logistic = (x: number) => 1 / (1 + Math.exp(-x));
 export const logit = (p: number) => Math.log(p / (1 - p));
 
-/** How far off `f` is from what came, `y`: `cost` itself, how it falls (`slope`) and how that bends (`curve`). */
-export type Loss = { cost: (f: number, y: number) => number; slope: (f: number, y: number) => number; curve: (f: number, y: number) => number };
+/** How far off `f` is from what came, `y`: `cost` itself, how it falls (`slope`) and how that bends (`curve`). `even`: it bends alike wherever one is. */
+export type Loss = { even?: true; cost: (f: number, y: number) => number; slope: (f: number, y: number) => number; curve: (f: number, y: number) => number };
 /** Whether something happened: `f` are its log odds, `y` 1 or 0. */
 export const CHANCE: Loss = {
   cost: (f, y) => { const against = y ? -f : f; return against > 30 ? against : Math.log1p(Math.exp(against)); },
@@ -115,62 +160,129 @@ export const CHANCE: Loss = {
   curve: (f) => { const p = logistic(f); return p * (1 - p); },
 };
 /** How large something is, where being off either way is as bad; `weight` is then one over how far such things spread. */
-export const SIZE: Loss = { cost: (f, y) => (y - f) ** 2 / 2, slope: (f, y) => y - f, curve: () => 1 };
+export const SIZE: Loss = { even: true, cost: (f, y) => (y - f) ** 2 / 2, slope: (f, y) => y - f, curve: () => 1 };
 
 /** What was to be seen, and what came. `of`: what this belongs to, the same post or the same person: those share their luck. */
 type Case = { x: ArrayLike<number>; y: number; weight: number; of?: readonly number[] };
 
-/** What the cases say at some weights: how far off they are, which way is better (`slope`) and how sharply (`curve`, lower half). */
-type Told = { weights: Float64Array; cost: number; slope: Float64Array; curve: Float64Array };
+/**
+ * The same cases in one flat piece: they are gone through again and again.
+ * `from`: where the entries of each row begin that are not 0; `which` they are.
+ * `of`: for each way in which cases belong together, how many bundles there are
+ * and in which each case is. `even`: how sharply all speaks, where that is the
+ * same for whatever weights.
+ */
+type Table = { n: number; size: number; x: Float32Array; y: Float64Array; weight: Float64Array; from: Int32Array; which: Int32Array; of: { count: number; at: Int32Array }[]; even: Float64Array | null };
+const laidOut = new WeakMap<Case[], Table>();
+function layOut(rows: Case[], size: number): Table {
+  const known = laidOut.get(rows);
+  if (known) return known;
+  const [n, x, from] = [rows.length, new Float32Array(rows.length * size), new Int32Array(rows.length + 1)];
+  let count = 0;
+  rows.forEach((row, k) => { for (let i = 0; i < size; i++) if ((x[k * size + i] = row.x[i]!) !== 0) count++; from[k + 1] = count; });
+  const which = new Int32Array(count);
+  for (let k = 0, at = 0; k < n; k++) for (let i = 0; i < size; i++) if (x[k * size + i] !== 0) which[at++] = i;
+  const of = Array.from(rows[0]?.of ?? [], (_, kind) => {
+    const place = new Map<number, number>();
+    const at = Int32Array.from(rows, ({ of }) => { const id = of![kind]!; if (!place.has(id)) place.set(id, place.size); return place.get(id)!; });
+    return { count: place.size, at };
+  });
+  const table = { n, size, x, y: Float64Array.from(rows, ({ y }) => y), weight: Float64Array.from(rows, ({ weight }) => weight), from, which, of, even: null };
+  laidOut.set(rows, table);
+  return table;
+}
+
+/** Each case's own sum at some weights. */
+function sumsOf({ n, size, x, from, which }: Table, weights: Float64Array): Float64Array {
+  const sums = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    let f = 0;
+    for (let a = from[k]!, end = from[k + 1]!, row = k * size; a < end; a++) f += weights[which[a]!]! * x[row + which[a]!]!;
+    sums[k] = f;
+  }
+  return sums;
+}
+
+/** What the cases say at some weights: how far off they are, and which way is better (`slope`). */
+type Told = { weights: Float64Array; cost: number; slope: Float64Array };
 function hear(rows: Case[], loss: Loss, weights: Float64Array): Told {
-  const size = weights.length;
-  const [filled, slope, curve] = [new Int32Array(size), new Float64Array(size), new Float64Array(size * size)];
+  const table = layOut(rows, weights.length);
+  const { n, size, x, y, weight, from, which } = table;
+  const [slope, sums] = [new Float64Array(size), sumsOf(table, weights)];
   let cost = 0;
-  for (const { x, y, weight } of rows) {
-    let [n, f] = [0, 0];
-    for (let i = 0; i < size; i++) if (x[i] !== 0) { filled[n++] = i; f += weights[i]! * x[i]!; }
-    cost += weight * loss.cost(f, y);
-    const [off, sharp] = [weight * loss.slope(f, y), weight * loss.curve(f, y)];
-    for (let a = 0; a < n; a++) {
-      const [i, value] = [filled[a]!, x[filled[a]!]!];
-      slope[i]! += off * value;
-      const [scaled, line] = [sharp * value, i * size];
-      for (let b = 0; b <= a; b++) curve[line + filled[b]!]! += scaled * x[filled[b]!]!;
+  for (let k = 0; k < n; k++) {
+    cost += weight[k]! * loss.cost(sums[k]!, y[k]!);
+    const off = weight[k]! * loss.slope(sums[k]!, y[k]!);
+    for (let a = from[k]!, end = from[k + 1]!, row = k * size; a < end; a++) slope[which[a]!]! += off * x[row + which[a]!]!;
+  }
+  return { weights, cost, slope };
+}
+
+/** How sharply they say so (lower half). */
+function sharpness(rows: Case[], loss: Loss, weights: Float64Array): Float64Array {
+  const table = layOut(rows, weights.length);
+  if (table.even) return table.even;
+  const { n, size, x, y, weight, from, which } = table;
+  const sharp = sumsOf(table, weights).map((f, k) => weight[k]! * loss.curve(f, y[k]!));
+  const curve = new Float64Array(size * size);
+  if (from[n]! > 0.5 * n * size) addSquares(curve, size, x, sharp, n);
+  else {
+    // Most of it is nothing, and is passed over.
+    for (let k = 0; k < n; k++) {
+      const [row, start, end] = [k * size, from[k]!, from[k + 1]!];
+      for (let a = start; a < end; a++) {
+        const [i, p] = [which[a]!, sharp[k]! * x[row + which[a]!]!];
+        const line = i * size;
+        for (let b = start; b <= a; b++) curve[line + which[b]!]! += p * x[row + which[b]!]!;
+      }
     }
   }
-  return { weights, cost, slope, curve };
+  if (loss.even) table.even = curve;
+  return curve;
 }
+
+/** Where a search stands: what the cases say there, and how sharply they did at the weights where that was looked at last (`by`). */
+type Stand = { told: Told; curve: Float64Array; by: Float64Array };
+const begin = (rows: Case[], loss: Loss, start: ArrayLike<number>): Stand => { const by = Float64Array.from(start); return { told: hear(rows, loss, by), curve: sharpness(rows, loss, by), by }; };
 
 /**
  * The weights that make what came likeliest, by Newton steps. Each weight but the
  * first is drawn to `prior`, as far as its `spread` lets it; that matters most
- * where the data says little. `begin`: what the cases say where to look first.
- * `factor`: how sharply all speaks for them.
+ * where the data says little. `factor`: how sharply all speaks for them. How
+ * sharply is by far the most work to find out and changes little from step to
+ * step, so it is looked at again only where steps no longer lead on fast.
  */
-function newton(rows: Case[], prior: number[], loss: Loss, spread: ArrayLike<number>, begin: Told): { told: Told; factor: Float64Array } {
+function newton(rows: Case[], prior: number[], loss: Loss, spread: ArrayLike<number>, { told, curve, by }: Stand): Stand & { factor: Float64Array } {
   const size = prior.length;
   const pull = (i: number) => (i === 0 ? 1e-6 : 1 / spread[i]!);
   const drawn = (weights: Float64Array, i: number) => weights[i]! - (i === 0 ? 0 : prior[i]!);
   const costOf = ({ weights, cost }: Told) => weights.reduce((sum, _, i) => sum + (pull(i) * drawn(weights, i) ** 2) / 2, cost);
-  for (let [told, cost] = [begin, costOf(begin)]; ; ) {
-    const [slope, curve] = [told.slope.slice(), told.curve.slice()];
-    for (let i = 0; i < size; i++) { slope[i]! -= pull(i) * drawn(told.weights, i); curve[i * size + i]! += pull(i); }
-    const factor = cholesky(curve, size);
+  const factorOf = (curve: Float64Array) => { const all = curve.slice(); for (let i = 0; i < size; i++) all[i * size + i]! += pull(i); return cholesky(all, size); };
+  let [factor, cost, last] = [factorOf(curve), costOf(told), Infinity];
+  for (;;) {
+    const slope = told.slope.map((value, i) => value - pull(i) * drawn(told.weights, i));
     const change = solve(factor, size, slope);
-    const enough = 1e-9 * Math.abs(cost);
-    // The full step where that is better, else half of it, and so on: it never gets worse, so it always arrives.
+    const gain = dot(change, slope) / 2;
+    // So little that no weight would move by what can be told apart.
+    const fresh = by === told.weights || loss.even;
+    if (gain <= FINE.gain / 10) return { told, curve, by, factor };
     let next: Told | null = null;
-    for (let step = 1; !next && (step * dot(change, slope)) / 2 > enough; step /= 2) {
-      const there = hear(rows, loss, told.weights.map((value, i) => value + step * change[i]!));
-      if (costOf(there) < cost) next = there;
+    if (fresh || gain < last / 10) {
+      // The full step where that is better, else half of it, and so on: it never gets worse, so it always arrives.
+      for (let step = 1; !next && step * gain > FINE.gain / 10; step /= 2) {
+        const there = hear(rows, loss, told.weights.map((value, i) => value + step * change[i]!));
+        if (costOf(there) < cost) next = there;
+        else if (!fresh) break;
+      }
     }
-    if (!next) return { told, factor };
-    [told, cost] = [next, costOf(next)];
+    if (next) [told, cost, last] = [next, costOf(next), gain];
+    else if (fresh) return { told, curve, by, factor };
+    else { curve = sharpness(rows, loss, by = told.weights); factor = factorOf(curve); }
   }
 }
 
 export const fitPlain = (rows: Case[], prior: number[], loss: Loss, start: ArrayLike<number> = prior): Float64Array =>
-  newton(rows, prior, loss, prior.map(() => 1), hear(rows, loss, Float64Array.from(start))).told.weights;
+  newton(rows, prior, loss, prior.map(() => 1), begin(rows, loss, start)).told.weights;
 
 /**
  * How much of each of many findings to believe. `stands`: how far each stands out
@@ -205,10 +317,10 @@ export function believed(stands: number[]): number[] {
 export function fitWeighed(rows: Case[], prior: number[], loss: Loss, start: ArrayLike<number> = prior): Float64Array {
   const size = prior.length;
   let spread = Float64Array.from(prior, () => 1);
-  let { told, factor } = newton(rows, prior, loss, spread, hear(rows, loss, Float64Array.from(start)));
+  let at = newton(rows, prior, loss, spread, begin(rows, loss, start));
   for (let moved = Infinity; ; ) {
-    const shared = sharedLuck(rows, loss, told.weights);
-    const before = told.weights;
+    const { told: { weights: before }, factor } = at;
+    const shared = sharedLuck(rows, loss, before);
     let far = 0;
     const seen = Array.from(spread, (wide, i) => {
       if (i === 0) return { noise: 1, stands: 0 };
@@ -222,10 +334,11 @@ export function fitWeighed(rows: Case[], prior: number[], loss: Loss, start: Arr
     });
     const kept = believed(seen.slice(1).map(({ stands }) => stands));
     spread = spread.map((wide, i) => (i === 0 ? wide : Math.max((seen[i]!.noise * kept[i - 1]!) / (1 - kept[i - 1]!), 1e-12)));
-    ({ told, factor } = newton(rows, prior, loss, spread, told));
+    at = newton(rows, prior, loss, spread, at);
+    const { weights } = at.told;
     // Until what still moves is little against what is not known anyway, or comes no nearer.
-    for (let i = 0; i < size; i++) far = Math.max(far, Math.abs(told.weights[i]! - before[i]!) * factor[i * size + i]!);
-    if (far < 0.05 || far >= moved) return told.weights;
+    for (let i = 0; i < size; i++) far = Math.max(far, Math.abs(weights[i]! - before[i]!) * at.factor[i * size + i]!);
+    if (far < 0.05 || far >= moved) return weights;
     moved = far;
   }
 }
@@ -237,33 +350,31 @@ export function fitWeighed(rows: Case[], prior: number[], loss: Loss, start: Arr
  * effect, its size by the method of moments).
  */
 function sharedLuck(rows: Case[], loss: Loss, weights: Float64Array): Float64Array {
-  const size = weights.length;
-  const [sharp, spread] = [new Float64Array(size), new Float64Array(size)];
-  const kinds = rows[0]?.of?.length ?? 0;
-  const bundles = Array.from({ length: kinds }, () => new Map<number, { lean: number; own: number; sharp: number; x: Float64Array }>());
-  for (const { x, y, weight, of } of rows) {
-    const f = dot(weights, x);
-    const [off, bend] = [weight * loss.slope(f, y), weight * loss.curve(f, y)];
-    const mine = bundles.map((each, kind) => {
-      const id = of![kind]!;
-      if (!each.has(id)) each.set(id, { lean: 0, own: 0, sharp: 0, x: new Float64Array(size) });
-      const bundle = each.get(id)!;
-      bundle.lean += off; bundle.own += off * off; bundle.sharp += bend;
-      return bundle.x;
-    });
-    for (let i = 0; i < size; i++) {
-      const value = x[i]!;
-      if (value === 0) continue;
-      sharp[i]! += bend * value * value;
-      spread[i]! += off * off * value * value;
-      for (const sums of mine) sums[i]! += bend * value;
+  const table = layOut(rows, weights.length);
+  const { n, size, x, y, weight, from, which, of } = table;
+  const [sharp, spread, sums] = [new Float64Array(size), new Float64Array(size), sumsOf(table, weights)];
+  const [off, bend] = [new Float64Array(n), new Float64Array(n)];
+  for (let k = 0; k < n; k++) {
+    off[k] = weight[k]! * loss.slope(sums[k]!, y[k]!);
+    bend[k] = weight[k]! * loss.curve(sums[k]!, y[k]!);
+    for (let a = from[k]!, end = from[k + 1]!, row = k * size; a < end; a++) {
+      const [i, value] = [which[a]!, x[row + which[a]!]!];
+      sharp[i]! += bend[k]! * value * value;
+      spread[i]! += off[k]! * off[k]! * value * value;
     }
   }
-  for (const each of bundles) {
-    let [together, all] = [0, 0];
-    for (const { lean, own, sharp } of each.values()) { together += lean * lean - own; all += sharp * sharp; }
-    const luck = Math.max(0, together / (all || 1));
-    for (const { x } of each.values()) x.forEach((value, i) => (spread[i]! += luck * value * value));
+  for (const { count, at } of of) {
+    // How each bundle leans, how much of that its cases do alone, and all that is seen in it.
+    const [lean, own, all, seen] = [new Float64Array(count), new Float64Array(count), new Float64Array(count), new Float64Array(count * size)];
+    for (let k = 0; k < n; k++) {
+      const bundle = at[k]!;
+      lean[bundle]! += off[k]!; own[bundle]! += off[k]! * off[k]!; all[bundle]! += bend[k]!;
+      for (let a = from[k]!, end = from[k + 1]!, row = k * size, place = bundle * size; a < end; a++) seen[place + which[a]!]! += bend[k]! * x[row + which[a]!]!;
+    }
+    let [together, square] = [0, 0];
+    for (let b = 0; b < count; b++) { together += lean[b]! * lean[b]! - own[b]!; square += all[b]! * all[b]!; }
+    const luck = Math.max(0, together / (square || 1));
+    if (luck > 0) for (let b = 0; b < count; b++) for (let i = 0; i < size; i++) spread[i]! += luck * seen[b * size + i]! * seen[b * size + i]!;
   }
   // Never surer than if every case were a proof of its own: less is chance, and most of all where little was seen.
   return spread.map((value, i) => Math.max(value / (sharp[i]! || 1), 1));

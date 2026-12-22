@@ -5,26 +5,32 @@ import { FINE } from "./fine.ts";
 
 export const TEXT_SIZE = FINE.text;
 
-export function hashOf(text: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-  return hash ^ (hash >>> 15);
-}
+const mixed = (hash: number, text: string): number => { for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619); return hash; };
+const ended = (hash: number): number => hash ^ (hash >>> 15);
+const BEGUN = 2166136261;
+export const hashOf = (text: string): number => ended(mixed(BEGUN, text));
 
+// The same text is asked for again and again: as a post, as what came before the next, as what is in the air.
+const seen = new Map<string, Float64Array>();
 export function textVector(text: string): Float64Array {
+  const known = seen.get(text);
+  if (known) return known;
   const letters = [...` ${text.toLowerCase().replace(/https?:\/\/\S+/g, " \u0001 ").replace(/\s+/g, " ").trim()} `];
-  const counts = new Map<string, number>();
-  for (let size = 2; size <= 4; size++) {
-    for (let i = 0; i + size <= letters.length; i++) {
-      const run = letters.slice(i, i + size).join("");
+  // Each run of two to four letters by its hash.
+  const counts = new Map<number, number>();
+  for (let i = 0; i < letters.length; i++) {
+    let hash = mixed(BEGUN, letters[i]!);
+    for (let j = i + 1; j < Math.min(i + 4, letters.length); j++) {
+      hash = mixed(hash, letters[j]!);
+      const run = ended(hash);
       counts.set(run, (counts.get(run) ?? 0) + 1);
     }
   }
   const vector = new Float64Array(TEXT_SIZE);
-  for (const [run, count] of counts) {
-    const hash = hashOf(run);
-    vector[(hash >>> 1) % TEXT_SIZE]! += (hash & 1 ? 1 : -1) * Math.log1p(count);
-  }
+  for (const [run, count] of counts) vector[(run >>> 1) % TEXT_SIZE]! += (run & 1 ? 1 : -1) * Math.log1p(count);
   const length = Math.hypot(...vector);
-  return length === 0 ? vector : vector.map((x) => x / length);
+  const words = length === 0 ? vector : vector.map((x) => x / length);
+  if (seen.size >= FINE.texts) seen.clear();
+  seen.set(text, words);
+  return words;
 }

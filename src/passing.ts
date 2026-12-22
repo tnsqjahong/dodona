@@ -70,64 +70,69 @@ export type Followers = Map<number, { person: number; tie: number; bond: number 
 /** Someone who may come. `stir`: how strongly what they would do then carries. */
 type Comer = { person: number; alone: number; stir: number };
 
-/** Lets it happen over and over. What each does of their own accord is known exactly; only coming along is counted. `after` hears each time who came: 1 of their own accord, 2 along with others. */
-function playOut(people: Comer[], followers: Followers, draws: number, after: (came: Uint8Array, bring: (i: number) => number) => void) {
+/** In one of the times it happens. Those whom nobody comes along with matter only once someone brings them, and are looked at only then. */
+const [ALONE, ALONG, AWAY] = [1, 2, 3];
+
+/**
+ * Lets it happen over and over. `after` hears each time how everyone stands, 0
+ * for whoever was not looked at, and who was. `bring`: lets someone who has come
+ * bring others, and tells whom.
+ */
+function playOut(people: Comer[], followers: Followers, draws: number, after: (stand: Uint8Array, looked: number[], bring: (i: number) => number[]) => void) {
   const place = new Map(people.map(({ person }, i) => [person, i]));
   const brings = people.map(({ person, stir }) => (followers.get(person) ?? []).flatMap(({ person: other, tie, bond }) => {
     const [to, along] = [place.get(other), 1 - Math.exp(-(stir * tie + bond))];
     return to === undefined || along <= 0 ? [] : [{ to, along }];
   }));
+  const leading = Int32Array.from(brings.flatMap((each, i) => (each.length > 0 ? [i] : [])));
   const next = random(1);
-  const came = new Uint8Array(people.length);
-  /** How many more come once this one has. */
-  const bring = (i: number): number => {
-    const waiting = [i];
-    let more = 0;
-    for (const each of waiting) {
+  const stand = new Uint8Array(people.length);
+  let looked: number[] = [];
+  const look = (i: number) => { stand[i] = next() < people[i]!.alone ? ALONE : AWAY; looked.push(i); };
+  const bring = (i: number): number[] => {
+    const more: number[] = [];
+    for (let each: number | undefined = i, k = 0; each !== undefined; each = more[k++]) {
       for (const { to, along } of brings[each]!) {
-        if (came[to] || next() >= along) continue;
-        came[to] = 2;
-        more += 1;
-        waiting.push(to);
+        if (next() >= along) continue;
+        if (stand[to] === 0) look(to);
+        if (stand[to] !== AWAY) continue;
+        stand[to] = ALONG;
+        more.push(to);
       }
     }
     return more;
   };
   for (let draw = 0; draw < draws; draw++) {
-    for (let i = 0; i < people.length; i++) came[i] = next() < people[i]!.alone ? 1 : 0;
-    const first = [...came.keys()].filter((i) => came[i]);
+    for (const i of leading) look(i);
+    const first = leading.filter((i) => stand[i] === ALONE);
     for (const i of first) bring(i);
-    after(came, bring);
+    after(stand, looked, bring);
+    for (const i of looked) stand[i] = 0;
+    looked = [];
   }
 }
 
 /** Everyone's chance to come once those who come bring others, and those others again. */
 export function passOn(people: Comer[], followers: Followers): Map<number, number> {
-  const [along, not] = [new Uint32Array(people.length), new Uint32Array(people.length)];
-  playOut(people, followers, FINE.cascades, (came) => {
-    for (let i = 0; i < came.length; i++) {
-      if (came[i] === 2) along[i]! += 1;
-      else if (came[i] === 0) not[i]! += 1;
-    }
-  });
-  return new Map(people.map(({ person, alone }, i) => [person, alone + (1 - alone) * (along[i]! / Math.max(along[i]! + not[i]!, 1))]));
+  const along = new Uint32Array(people.length);
+  playOut(people, followers, FINE.cascades, (stand, looked) => { for (const i of looked) if (stand[i] === ALONG) along[i]! += 1; });
+  // How often each comes of their own accord is known; only coming along is counted.
+  return new Map(people.map(({ person, alone }, i) => [person, Math.min(1, alone + along[i]! / FINE.cascades)]));
 }
 
 /** How many more come, near and far, if someone does than if they stay away: for all who ever stayed away and whom anyone follows. */
 export function carriersOf(people: Comer[], followers: Followers): Map<number, number> {
-  const leading = people.flatMap(({ person }, i) => (followers.has(person) ? [i] : []));
   const [times, more] = [new Uint32Array(people.length), new Uint32Array(people.length)];
-  playOut(people, followers, FINE.cascades, (came, bring) => {
+  playOut(people, followers, FINE.cascades, (stand, looked, bring) => {
     // Each time all has happened, whoever stayed away comes after all; and then it is as if they had not.
-    const was = came.slice();
-    for (const i of leading) {
-      if (was[i]) continue;
-      came[i] = 1;
+    for (const i of looked.filter((i) => stand[i] === AWAY && followers.has(people[i]!.person))) {
+      stand[i] = ALONE;
       times[i]! += 1;
       const brought = bring(i);
-      more[i]! += brought;
-      if (brought > 0) came.set(was); else came[i] = 0;
+      more[i]! += brought.length;
+      for (const each of brought) stand[each] = AWAY;
+      stand[i] = AWAY;
     }
   });
-  return new Map(leading.flatMap((i) => (more[i]! > 0 ? [[people[i]!.person, more[i]! / times[i]!] as const] : [])));
+  return new Map(people.flatMap(({ person }, i) => (more[i]! > 0 ? [[person, more[i]! / times[i]!] as const] : [])));
 }
