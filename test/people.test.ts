@@ -7,7 +7,7 @@ import { logistic, normal, random } from "../src/solve.ts";
 const DAY = 86_400_000;
 const { raw, end } = market({ posts: 500, people: 160 });
 const worldOf = (each: Raw, at = end) => estimate(build(knowable(each, at)));
-const draft = (more: Partial<Action> = {}): Action[] => [{ account: "author-3", at: end, text: null, format: "text", replyTo: null, ...more }];
+const draft = (more: Partial<Action> = {}): Action[] => [{ account: "author-3", at: end, text: null, format: "text", replyTo: null, quoteOf: null, ...more }];
 const deed = (actor: string, kind: string, at: number, on: Partial<Raw["interactions"][number]>): Raw["interactions"][number] =>
   ({ actor, kind, post: null, account: null, product: null, via: null, at, observedAt: at, ...on });
 
@@ -84,7 +84,7 @@ function standingBehind(count: number): { food: number; other: number } {
     observations: posts.map(({ id, at }, i) => ({ post: id, account: null, metric: "views", observedAt: at + DAY / 6, value: Math.round(came[i]!.reduce((sum, { food }) => sum + (food ? 31 : 2), 0) * Math.exp(0.2 * normal(next))) })),
     words: people.map(({ id, food }) => ({ account: id, name: "into", value: food ? "food" : "sport", observedAt: 0 })),
   };
-  const [change] = compare(worldOf(made), [[{ account: "m0", at: end, text: write(true), format: null, replyTo: null }]], 4).changes;
+  const [change] = compare(worldOf(made), [[{ account: "m0", at: end, text: write(true), format: null, replyTo: null, quoteOf: null }]], 4).changes;
   const views = change!.numbers.find(({ metric }) => metric === "views")!.range.middle;
   const all = change!.movers.reduce((sum, { stands }) => sum + stands[0]!, 0);
   assert.ok(Math.abs(all / views - 1) < 1e-6, `${all} of ${views}`);
@@ -105,7 +105,7 @@ test("how large a number gets is said by whatever formula says it best", () => {
   const world = worldOf(made);
   assert.ok(world.totals("x", "views")!.said.find(({ name }) => name === "sum")!.say < 0.5);
   const prices = [3, 15, 25, 50];
-  const { changes } = compare(world, prices.map((price) => [{ account: "m0", at: end, text: null, format: null, replyTo: null, traits: { price } }]), 24);
+  const { changes } = compare(world, prices.map((price) => [{ account: "m0", at: end, text: null, format: null, replyTo: null, quoteOf: null, traits: { price } }]), 24);
   changes.forEach(({ numbers: [number] }, i) => {
     const truth = Math.expm1(level(prices[i]!) + 0.2 * Math.log(24));
     assert.ok(number!.range.low < truth && truth < number!.range.high, `at ${prices[i]}: ${JSON.stringify(number!.range)} for ${truth}`);

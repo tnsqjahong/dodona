@@ -6,7 +6,7 @@ import { market } from "../src/market.ts";
 const HOUR = 3_600_000;
 const { raw, end } = market({ posts: 700, people: 200, answers: 150, passing: true });
 const known = (at: number) => build(knowable(raw, at));
-const drafts = ["국물이 진한 새 메뉴", "적금 금리 비교. 월급 관리 습관"].map((text): Action[] => [{ account: "author-3", at: end, text, format: "text", replyTo: null }]);
+const drafts = ["국물이 진한 새 메뉴", "적금 금리 비교. 월급 관리 습관"].map((text): Action[] => [{ account: "author-3", at: end, text, format: "text", replyTo: null, quoteOf: null }]);
 const ask = (world: World) => compare(world, drafts, 24, { channel: "x", metric: "views" });
 
 test("what was learned is little, and read again it is the same world", () => {

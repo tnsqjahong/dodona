@@ -9,10 +9,11 @@ test("worked out twice as finely, the answers are the same", () => {
   const { raw, end } = market({ posts: 700, people: 200, answers: 200, passing: true });
   const facts = build(knowable(raw, end));
   const next = random(3);
-  const drafts = Array.from({ length: 12 }, (_, i): Action[] => [{ account: "author-3", at: end, text: write(i % 2 ? "money" : "food", next), format: "text", replyTo: null }]);
+  const drafts = Array.from({ length: 12 }, (_, i): Action[] => [{ account: "author-3", at: end, text: write(i % 2 ? "money" : "food", next), format: "text", replyTo: null, quoteOf: null }]);
   const ask = () => { const world = estimate(facts); return drafts.map((_, i) => compare(world, i % 2 ? [drafts[i - 1]!, drafts[i]!] : [drafts[i]!], 24, { channel: "x", metric: "views" })); };
   const once = ask();
-  for (const what of ["search", "learn", "others", "lift", "spread", "draws", "cascades", "cuts", "pairs", "plausible", "contest"] as const) FINE[what] *= 2;
+  for (const what of ["search", "learn", "others", "lift", "spread", "draws", "cascades", "cuts", "pairs", "plausible", "explanations", "contest", "held", "shown"] as const) FINE[what] *= 2;
+  for (const what of ["step", "gain"] as const) FINE[what] /= 2;
   const twice = ask();
   const apart = (of: (answer: (typeof once)[number]) => number) => once.reduce((sum, answer, i) => sum + Math.abs(Math.log(of(answer) / of(twice[i]!))), 0) / once.length;
   const views = (end: "low" | "middle" | "high") => ({ changes }: (typeof once)[number]) => changes.at(-1)!.numbers.find(({ metric }) => metric === "views")!.range[end];

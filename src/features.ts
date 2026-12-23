@@ -42,7 +42,10 @@ export function featuresIn(facts: Facts, spans: number[] = spansOf(facts), place
   const look = ({ format, traits }: Given, name: string) => (name === "format" ? format : traits[name]) ?? null;
   for (const name of new Set(looks.flatMap((traits) => Object.keys(traits)))) {
     const values = looks.flatMap((traits) => traits[name] ?? []);
-    if (values.some((value) => typeof value === "number")) add(`post ${name}`, "post", (given) => { const value = look(given, name); return typeof value === "number" ? scaled(value) : null; });
+    const sizes = values.filter((value) => typeof value === "number").length;
+    if (sizes > 0) add(`post ${name}`, "post", (given) => { const value = look(given, name); return typeof value === "number" ? scaled(value) : null; });
+    // Where only some have it, that they do says something of its own: what cost something is another thing than what cost nothing.
+    if (sizes > 0 && sizes < posts.length) features.push({ name: `post ${name}: any`, varies: "post", word: true, read: (given) => (typeof look(given, name) === "number" ? 1 : 0) });
     told.push({ name: `post ${name}`, varies: "post", seen: values.filter((value) => typeof value === "string"), read: (given) => { const value = look(given, name); return typeof value === "string" ? value : null; } });
   }
 

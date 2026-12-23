@@ -22,7 +22,7 @@ const Question = z.strictObject({
     name: label,
     actions: z.array(z.strictObject({
       account: Account, at: z.iso.datetime({ offset: true }), text: words.nullable(), format: label.nullable(), traits: traitsShape.optional(),
-      replyTo: z.strictObject({ author: Account, ref: label }).nullable(),
+      replyTo: z.strictObject({ author: Account, ref: label }).nullable(), quoteOf: z.strictObject({ author: Account, ref: label }).nullable(),
     })).min(1),
   })).min(1),
 });
@@ -49,10 +49,10 @@ async function ask(path: string, data: string[]) {
   const { goal, hours, drafts } = question.data;
   const raw = gather(await read(data), drafts.flatMap(({ actions }) => actions.map(({ account }) => account)));
   const posts = new Set(raw.posts.map(({ id }) => id));
-  const candidates = drafts.map(({ name, actions }) => actions.map(({ account, at, text, format, traits, replyTo }) => {
-    const answered = replyTo && postId(replyTo.author, replyTo.ref);
-    if (answered && !posts.has(answered)) throw new Error(`${name}: answers a post that is not in the data`);
-    return { account: accountId(account), at: Date.parse(at), text, format, traits, replyTo: answered };
+  const candidates = drafts.map(({ name, actions }) => actions.map(({ account, at, text, format, traits, replyTo, quoteOf }) => {
+    const [answered, quoted] = [replyTo, quoteOf].map((post) => post && postId(post.author, post.ref)) as [string | null, string | null];
+    for (const post of [answered, quoted]) if (post && !posts.has(post)) throw new Error(`${name}: answers or quotes a post that is not in the data`);
+    return { account: accountId(account), at: Date.parse(at), text, format, traits, replyTo: answered, quoteOf: quoted };
   }));
   const people = new Map(raw.accounts.map(({ id, channel, handle }) => [id, { channel, handle }]));
   const nameOf = (candidate: number | null | undefined) => (candidate == null ? null : drafts[candidate]!.name);

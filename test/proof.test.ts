@@ -43,7 +43,7 @@ test("a result changes what the world foretells next, by as much as it surprised
     observations: [...raw.observations, { post: "ours", account: null, metric: "views", value: views, observedAt: end }],
   });
   const worldOf = (each: Raw) => estimate(build(knowable(each, end)));
-  const draft = [{ account: "author-3", at: end - 48 * HOUR, text, format: "text", replyTo: null }];
+  const draft = [{ account: "author-3", at: end - 48 * HOUR, text, format: "text", replyTo: null, quoteOf: null }];
   const views = { channel: "x", metric: "views" };
   const taught = (each: Raw) => lesson(worldOf(unseen(each, new Set(["ours"]))), worldOf(each), [draft], 24, views);
   const middle = ({ changes }: ReturnType<typeof taught>["before"]) => changes[0]!.numbers.find(({ metric }) => metric === "views")!.range.middle;

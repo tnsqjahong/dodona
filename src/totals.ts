@@ -403,10 +403,11 @@ export function fitTotals(context: Context, all: Map<number, Sketch>, channel: s
     return { x: Float32Array.from(row), y, weight: 1 / mean(explanations.map(({ post, noise }) => post + noise / n)), of: [index, whose] };
   });
   const { said, tested } = consult(formulas, cases.filter((_, i) => i % Math.ceil(cases.length / FINE.contest) === 0), new Array<number>(size).fill(0), SIZE);
-  // What they say is taken for as much as it came true; with little to go by, for little.
+  // What they say is taken for as much as it came true; with little to go by, for little. Where more came than they said,
+  // they had not seen enough of it by then; by now they have learned from that too, so it is never taken for more than it says.
   const [said2, came2, both] = tested.reduce(([a, b, c], { said, y, weight }) => [a + weight * said * said, b + weight * y * y, c + weight * said * y] as const, [0, 0, 0] as readonly [number, number, number]);
   const unsure = 1 / (said2 + 1);
-  const share = Math.max(0, both * unsure);
+  const share = Math.min(1, Math.max(0, both * unsure));
   const left = came2 > 0 ? 1 - (2 * share * both - share * share * said2) / came2 : 1;
   return lessLuck({ layout, seen, spreads, said, beyond: together(formulas, said), true: share, unsure, left, only, explanations, accounts });
 }

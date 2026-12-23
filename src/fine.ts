@@ -1,6 +1,8 @@
 // How finely things are worked out, all in one place. None of this says how the
 // world is or what may matter: twice as fine takes longer and gives the same
-// answers, only a little sharper (test/fine.test.ts).
+// answers, only a little sharper (test/fine.test.ts). `anew` alone is a choice
+// between two costs: learning takes time, and until it is done again a world
+// that turned is read as it was before.
 export const FINE = {
   /** Numbers that a text, and all words told of posts and people, are written in. */
   text: 128,
@@ -43,7 +45,7 @@ export const FINE = {
   /** Cases on which it is shown how much each variable matters. */
   shown: 500,
   /** By how much one kind of thing must have grown before all is learned anew. */
-  anew: 0.5,
+  anew: 0.1,
   /** Rounds in which the map comes to rest. */
   rest: 200,
 };

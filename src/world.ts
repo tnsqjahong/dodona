@@ -8,7 +8,7 @@ import { featuresIn, type Feature, type Places } from "./features.ts";
 import { FORMULAS, together, type Formula, type Voice } from "./formulas.ts";
 import { appear, encounter, react, type Memory } from "./memory.ts";
 import { carriersOf, type Followers } from "./passing.ts";
-import type { Traits } from "./raw.ts";
+import type { RawPost } from "./raw.ts";
 import { crowdOf, eachAlone, fitPeople, followersAt, knowPeople, learnedOf, standing, stirOf, whoReacts, type Before, type Likely, type People, type PeopleLore } from "./people.ts";
 import { cholesky, normal, random, SURE, under, type Guess } from "./solve.ts";
 import { crowdMatters, fitTotals, forecast, goesBy, knowTotals, onward, sketchesOf, sketchOf, type Context, type Sketch, type Totals, type TotalsLore } from "./totals.ts";
@@ -40,8 +40,8 @@ export type Lore = {
   totals: Map<string, TotalsLore | null>;
 };
 
-/** One thing the company could do. Every field is required; null says there is none. */
-export type Action = { account: string; at: number; text: string | null; format: string | null; replyTo: string | null; traits?: Traits };
+/** One thing the company could do, told in the same words as a post that was seen: whatever can be learned of one can be asked of the other. Null says there is none. */
+export type Action = Pick<RawPost, "text" | "format" | "traits" | "replyTo" | "quoteOf"> & { account: string; at: number };
 
 export type Range = { low: number; middle: number; high: number };
 export type Mover = {
@@ -208,7 +208,7 @@ function meet(world: Context, action: Action, people: People | null, followers?:
   const likely = people ? whoReacts(people, met, followers, before) : [];
   const sketch = sketchOf(world, {
     account, channel: actor.channel, at: action.at, text: action.text, format: action.format, traits: action.traits ?? {},
-    reply: action.replyTo !== null, quote: false, answers,
+    reply: action.replyTo !== null, quote: action.quoteOf !== null, answers,
   }, likely.length ? crowdOf(people!, likely) : null);
   return { account, channel: actor.channel, met, likely, sketch };
 }

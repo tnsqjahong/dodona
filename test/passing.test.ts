@@ -9,7 +9,7 @@ import { textVector } from "../src/text.ts";
 const HOUR = 3_600_000;
 const views = { channel: "x", metric: "views" };
 const worldOf = (raw: Raw, at: number) => estimate(build(knowable(raw, at)));
-const draft = (text: string, at: number, account = "author-3"): Action[] => [{ account, at, text, format: "text", replyTo: null }];
+const draft = (text: string, at: number, account = "author-3"): Action[] => [{ account, at, text, format: "text", replyTo: null, quoteOf: null }];
 
 test("following is learned where people follow, and not where they only happen to come after", () => {
   const { raw, end } = market({ posts: 500, people: 160, passing: true });

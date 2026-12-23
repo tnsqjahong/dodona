@@ -5,13 +5,13 @@
     {
       "name": "메뉴 소식",
       "actions": [
-        { "account": { "channel": "x", "handle": "author-3" }, "at": "2026-03-07T19:00:00+09:00", "text": "새 메뉴가 나왔습니다. 국물이 정말 진해요", "format": "text", "replyTo": null }
+        { "account": { "channel": "x", "handle": "author-3" }, "at": "2026-03-07T19:00:00+09:00", "text": "새 메뉴가 나왔습니다. 국물이 정말 진해요", "format": "text", "replyTo": null, "quoteOf": null }
       ]
     },
     {
       "name": "러닝 모임",
       "actions": [
-        { "account": { "channel": "x", "handle": "author-3" }, "at": "2026-03-07T19:00:00+09:00", "text": "주말 러닝 코스 추천. 무릎 안 아프게 달리기", "format": "text", "replyTo": null }
+        { "account": { "channel": "x", "handle": "author-3" }, "at": "2026-03-07T19:00:00+09:00", "text": "주말 러닝 코스 추천. 무릎 안 아프게 달리기", "format": "text", "replyTo": null, "quoteOf": null }
       ]
     }
   ]

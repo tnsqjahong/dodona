@@ -7,7 +7,7 @@ import { CHANCE, fitWeighed, logistic, normal, random } from "../src/solve.ts";
 
 const DAY = 86_400_000;
 const { raw, end } = market({ posts: 500, people: 160 });
-const draft = (more: Partial<Action>): Action[] => [{ account: "author-3", at: end, text: null, format: null, replyTo: null, ...more }];
+const draft = (more: Partial<Action>): Action[] => [{ account: "author-3", at: end, text: null, format: null, replyTo: null, quoteOf: null, ...more }];
 
 test("something nobody told the engine about is taken up as soon as the data tells of it", () => {
   // Every person has a trade, every post is about one, and most people pass by what is not theirs.
@@ -122,7 +122,7 @@ test("what others did once each tells what our first would do", () => {
       return [1, 7, 14].map((days) => ({ post: `project-${i}`, account: null, metric: "backers", value: Math.round(all * (days / 14) ** 0.5), observedAt: day(i) + days * DAY }));
     }),
   };
-  const ours = (each: number): Action[] => [{ account: "us", at: end, text: "함께 만들어요", format: null, replyTo: null, traits: { price: each } }];
+  const ours = (each: number): Action[] => [{ account: "us", at: end, text: "함께 만들어요", format: null, replyTo: null, quoteOf: null, traits: { price: each } }];
   const goal = { channel: "fund", metric: "backers" };
   const { changes, best } = compare(estimate(build(knowable(site, end))), [ours(15), ours(120)], 14 * 24, goal);
   [15, 120].forEach((each, i) => {
@@ -142,7 +142,57 @@ const byChance = (accounts: string[], posts: { by: string; day: number; value: n
   observations: [...posts.flatMap(({ value, day, read }, i) => read.map((later) => ({ post: `${i}`, account: null, metric: "views", value: Math.round(value), observedAt: end - (day - later) * DAY }))), ...more],
 });
 const rangeFor = (raw: Raw, account: string) =>
-  compare(estimate(build(knowable(raw, end))), [[{ account, at: end, text: null, format: null, replyTo: null }]], 24).changes[0]!.numbers[0]!.range;
+  compare(estimate(build(knowable(raw, end))), [[{ account, at: end, text: null, format: null, replyTo: null, quoteOf: null }]], 24).changes[0]!.numbers[0]!.range;
+
+test("so does something that is no post at all: a flyer, by where it is handed out, how many there are and what it costs", () => {
+  // Nobody was seen taking one, and nothing is known of their words; only how many came was told.
+  const next = random(4);
+  const day = (i: number) => end - (130 - i) * DAY;
+  const flyers = Array.from({ length: 120 }, () => ({ copies: Math.round(200 * 20 ** next()), surface: next() < 0.5 ? "station" : "campus", cost: 50 + 50 * next() })).map((each) => ({ ...each, cost: Math.round(each.cost * each.copies) }));
+  const came = ({ copies, surface }: { copies: number; surface: string }) => copies * (surface === "station" ? 0.03 : 0.01);
+  const account = (id: string, company = false) => ({ id, channel: "street", handle: id, company });
+  const street: Raw = {
+    accounts: [...flyers.map((_, i) => account(`shop-${i}`)), account("us", true)],
+    posts: flyers.map((traits, i) => ({ id: `flyer-${i}`, author: `shop-${i}`, observedAt: day(i), readAt: day(i), postedAt: day(i), text: null, format: "flyer", traits, replyTo: null, quoteOf: null })),
+    interactions: [],
+    observations: flyers.map((each, i) => ({ post: `flyer-${i}`, account: null, metric: "visits", value: Math.round(came(each) * Math.exp(0.3 * normal(next))), observedAt: day(i) + 7 * DAY })),
+  };
+  const asked = [500, 3000].flatMap((copies) => ["station", "campus"].map((surface) => ({ copies, surface, cost: copies * 75 })));
+  const { changes, best } = compare(estimate(build(knowable(street, end))), asked.map((traits): Action[] => [{ account: "us", at: end, text: null, format: "flyer", traits, replyTo: null, quoteOf: null }]), 7 * 24, { channel: "street", metric: "visits" });
+  changes.forEach(({ numbers: [visits] }, i) => assert.ok(visits!.range.low < came(asked[i]!) && came(asked[i]!) < visits!.range.high, `${JSON.stringify(visits!.range)} for ${came(asked[i]!)}`));
+  assert.equal(best!.candidate, 2);
+});
+
+test("whatever was seen of posts can be asked of a draft, also that it quotes another", () => {
+  const quotes = new Map(raw.posts.map(({ id }, i) => [id, i % 3 === 0 && i > 0 ? raw.posts[i - 1]!.id : null]));
+  const quoting: Raw = {
+    ...raw, posts: raw.posts.map((post) => ({ ...post, quoteOf: quotes.get(post.id)! })),
+    observations: raw.observations.map((row) => (row.metric === "views" && quotes.get(row.post!) ? { ...row, value: row.value * 4 } : row)),
+  };
+  const { changes } = compare(estimate(build(knowable(quoting, end))), [draft({ quoteOf: raw.posts.at(-1)!.id }), draft({})], 24);
+  const [quote, plain] = changes.map(({ numbers }) => numbers.find(({ metric }) => metric === "views")!.range.middle);
+  assert.ok(quote! > 2.5 * plain! && quote! < 6 * plain!, `${quote} against ${plain}`);
+});
+
+test("once things have turned, learning anew comes nearer to them and does not run past", () => {
+  // What a post looks like says nothing for long, and then all at once a great deal.
+  const next = random(5);
+  const [posts, turn] = [1000, 670];
+  const at = (i: number) => end - (posts - i) * 3_600_000 * 2;
+  const look = (i: number) => (i % 2 ? "video" : "text");
+  const size = (i: number, format: string) => Math.exp(6 + (i < turn ? 0 : format === "video" ? 1.1 : -1.1));
+  const turned: Raw = {
+    accounts: Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, channel: "x", handle: `a${i}`, company: i === 0 })),
+    posts: Array.from({ length: posts }, (_, i) => ({ id: `p${i}`, author: `a${Math.floor(next() * 10)}`, observedAt: at(i), readAt: at(i), postedAt: at(i), text: null, format: look(i), replyTo: null, quoteOf: null })),
+    interactions: [],
+    observations: Array.from({ length: posts }, (_, i) => ({ post: `p${i}`, account: null, metric: "views", value: Math.round(size(i, look(i)) * Math.exp(0.7 * normal(next))), observedAt: at(i) + 3_600_000 })),
+  };
+  const { changes } = compare(estimate(build(knowable(turned, end))), ["video", "text"].map((format): Action[] => [{ account: "a0", at: end, text: null, format, replyTo: null, quoteOf: null }]), 1);
+  ["video", "text"].forEach((format, i) => {
+    const { middle } = changes[i]!.numbers[0]!.range;
+    assert.ok(Math.abs(Math.log(middle / size(posts, format))) < 0.5, `${middle} for ${size(posts, format)}`);
+  });
+});
 
 test("what came of a post is not taken for what brought it", () => {
   // Followers are read only a day after each post, when its views have brought them.

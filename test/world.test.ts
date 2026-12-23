@@ -8,7 +8,7 @@ const views = { channel: "x", metric: "views" };
 const next = random(99);
 const worldOf = (raw: Raw, at: number) => estimate(build(knowable(raw, at)));
 const post = (topic: Topic, at: number, account = "author-3"): Action =>
-  ({ account, at, text: write(topic, next), format: "text", replyTo: null });
+  ({ account, at, text: write(topic, next), format: "text", replyTo: null, quoteOf: null });
 
 const lively = market();
 const world = worldOf(lively.raw, lively.end);
@@ -80,7 +80,7 @@ test("what was never seen is unknown, not zero", () => {
     posts: [],
     interactions: [], observations: [],
   };
-  const [change] = compare(worldOf(raw, 2), [[{ account: "a", at: 2, text: "안녕", format: null, replyTo: null }]], 24).changes;
+  const [change] = compare(worldOf(raw, 2), [[{ account: "a", at: 2, text: "안녕", format: null, replyTo: null, quoteOf: null }]], 24).changes;
   assert.deepEqual(change!.numbers, []);
   assert.deepEqual(change!.unknown.toSorted(), ["becoming a customer", "numbers", "passing on", "people", "words"]);
 });
@@ -128,7 +128,7 @@ test("little, ordinary data never gives impossible or falsely certain answers", 
       for (const later of [2, 12]) raw.observations.push({ post: id, account: null, metric: "likes", value: (day * 7 + i) % 4, observedAt: postedAt + later * hour });
     });
   }
-  const draft: Action = { account: "a", at: now + 70 * hour, text: "a 3", format: null, replyTo: null };
+  const draft: Action = { account: "a", at: now + 70 * hour, text: "a 3", format: null, replyTo: null, quoteOf: null };
   const { changes, best } = compare(worldOf(raw, now), [[draft], [draft]], 24, { channel: "x", metric: "likes" });
   assert.deepEqual(best!.candidate, null);
   assert.ok(Math.abs(best!.chances[0]! - 0.5) < 0.01);
@@ -141,7 +141,7 @@ test("whom an answer answers decides who sees it and how far it goes", () => {
   const mine = raw.posts.filter(({ author, replyTo }) => author !== "author-3" && replyTo === null).slice(-40);
   const crowd = (id: string) => raw.interactions.filter(({ post }) => post === id).map(({ actor }) => actor);
   const [full, empty] = [mine.toSorted((a, b) => crowd(b.id).length - crowd(a.id).length)[0]!, mine.toSorted((a, b) => crowd(a.id).length - crowd(b.id).length)[0]!];
-  const answer = (replyTo: string) => [{ account: "author-3", at: end, text: "좋은 이야기네요", format: "text", replyTo }];
+  const answer = (replyTo: string) => [{ account: "author-3", at: end, text: "좋은 이야기네요", format: "text", replyTo, quoteOf: null }];
   const { changes } = compare(world, [answer(full.id), answer(empty.id)], 24, views);
   const at = (change: Change, id: string) => change.movers.filter(({ accounts }) => crowd(id).includes(accounts[0]!));
   assert.ok(changes[0]!.named > changes[1]!.named, `${changes[0]!.named} against ${changes[1]!.named}`);

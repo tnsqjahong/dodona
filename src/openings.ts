@@ -125,7 +125,7 @@ export function openings(world: World, account: string, where: { at: number; pos
     if (!before.has(alike)) before.set(alike, new Map());
     return before.get(alike)!;
   };
-  const open = ({ at, post }: (typeof where)[number]) => ({ account, at, text: null, format: null, replyTo: post });
+  const open = ({ at, post }: (typeof where)[number]) => ({ account, at, text: null, format: null, replyTo: post, quoteOf: null });
   const some = best >= where.length ? where : where.map((each) => ({ each, come: comeAlone(world, open(each), kept(each)) })).sort((a, b) => b.come - a.come).slice(0, best).map(({ each }) => each);
   return some.map((each) => {
     const { at, post } = each;
