@@ -31,7 +31,52 @@ const HOUR = 3_600_000;
 export const ageOf = (at: number, postedAt: number) => Math.log(Math.max(at - postedAt, HOUR / 60) / HOUR);
 
 /** `told`: which of the variables are the post's, sizes first and then words, and what each usually is; `sizes`: how many are sizes. Those and `crowd` are taken from their middle, so that "usual" is 0. */
-type Layout = { metric: string; told: { i: number; middle: number }[]; sizes: number; crowd: number[] };
+type Layout = { metric: string; told: { i: number; middle: number }[]; sizes: number; crowd: number[]; bends: Bend[] };
+
+/** From this age on (on the log scale) a number grows by so much more, or less, than before. */
+type Bend = { from: number; more: number };
+/** How far a number is by an age from where growing evenly would have it. */
+const bentBy = (bends: Bend[], age: number): number => bends.reduce((sum, { from, more }) => sum + more * Math.max(0, age - from), 0);
+
+/**
+ * Where a number stops growing as it did: some go on for weeks, some are done
+ * within a day. That is told by how the same post was read again and again. How
+ * far it may bend is as much as makes what was read likeliest; where nothing
+ * speaks for it, it does not bend at all.
+ */
+export function bendsOf(posts: { age: number; y: number }[][]): Bend[] {
+  const again = posts.filter((readings) => readings.length > 1);
+  const ages = again.flat().map(({ age }) => age).sort((a, b) => a - b);
+  // The first and the last age are no place to bend: there is nothing on the other side.
+  const places = [...new Set(Array.from({ length: FINE.bends }, (_, i) => ages[Math.floor(((i + 1) / (FINE.bends + 1)) * ages.length)]!))].filter((from) => from > ages[0]! && from < ages.at(-1)!);
+  const count = ages.length - again.length;
+  if (places.length === 0 || count < 3) return [];
+  const size = places.length + 1;
+  // Only what is between readings of one post counts: its own size says nothing about growing.
+  const [xx, xy] = [new Float64Array(size * size), new Float64Array(size)];
+  let yy = 0;
+  for (const readings of again) {
+    const rows = readings.map(({ age }) => [...places.map((from) => Math.max(0, age - from)), age]);
+    const [middle, usual] = [rows[0]!.map((_, i) => mean(rows.map((row) => row[i]!))), mean(readings.map(({ y }) => y))];
+    rows.forEach((row, k) => {
+      const [x, y] = [row.map((value, i) => value - middle[i]!), readings[k]!.y - usual];
+      yy += y * y;
+      for (let i = 0; i < size; i++) { xy[i]! += x[i]! * y; for (let j = 0; j < size; j++) xx[i * size + j]! += x[i]! * x[j]!; }
+    });
+  }
+  /** How unlikely it is that it bends so far, `far` measured by how far readings are off anyway. */
+  const ways = Array.from({ length: 25 }, (_, i) => (i === 0 ? 0 : 2 ** (i - 16))).map((far) => {
+    const free = far === 0 ? [size - 1] : [...Array(size).keys()];
+    const matrix = Float64Array.from(free.flatMap((i) => free.map((j) => xx[i * size + j]! + (i === j && i < size - 1 ? 1 / far : 0))));
+    const factor = cholesky(matrix, free.length);
+    const b = free.map((i) => xy[i]!);
+    const half = forward(factor, free.length, b);
+    const logDet = free.reduce((sum, _, i) => sum + 2 * Math.log(factor[i * free.length + i]!), 0) + (free.length - 1) * Math.log(far || 1);
+    return { cost: (count - 1) * Math.log(Math.max(yy - dot(half, half), 1e-9 * yy)) + logDet, bends: far === 0 ? [] : [...solve(factor, free.length, b)].slice(0, -1) };
+  });
+  const { bends } = ways.reduce((best, each) => (each.cost < best.cost ? each : best));
+  return bends.map((more, i) => ({ from: places[i]!, more }));
+}
 
 /** One explanation of the numbers: how far accounts, posts, readings and each group spread, and what the sum then says, and how surely (`halfOf` a factor). */
 type Explanation = { account: number; post: number; noise: number; matters: Float64Array; effects: Float64Array; factor: Float32Array };
@@ -205,7 +250,8 @@ function postsWith({ facts }: Context, { sketches, crowds }: Seen, layout: Layou
     const mine: Known = { account: post.account, post: i, at: sketch.at, weight: fading(sketch.at, facts.at, days), row: describe(layout, sketch, crowds.get(i) ?? null, 0), n: 0, a1: 0, a2: 0 };
     const its: Came = { y1: 0, y2: 0, ay: 0 };
     for (const { at, value } of post.numbers.get(layout.metric)!) {
-      const [age, y] = [ageOf(at, sketch.at), Math.log1p(value)];
+      const age = ageOf(at, sketch.at);
+      const y = Math.log1p(value) - bentBy(layout.bends, age);
       mine.n += 1; mine.a1 += age; mine.a2 += age * age;
       its.y1 += y; its.y2 += y * y; its.ay += age * y;
     }
@@ -229,6 +275,8 @@ function spreadIn(layout: Layout, full: number): (i: number, spreads: Spreads) =
 function withPrior(m: Float64Array, seen: Int32Array, spreads: Spreads, spreadOf: ReturnType<typeof spreadIn>) {
   const [all, size] = [m.slice(), seen.length];
   let logPrior = 0;
+  // A number does not outrun time: twice as old, it is about twice as large at most. So little is known of ages nobody ever read it at, but not nothing.
+  all[size * size - 1]! += 1;
   for (let i = 1; i < size - 1; i++) {
     const spread = spreadOf(seen[i]!, spreads);
     all[i * size + i]! += 1 / spread;
@@ -275,6 +323,7 @@ export function fitTotals(context: Context, all: Seen, channel: string, metric: 
     metric, sizes: mine.filter(({ word }) => !word).length,
     told: mine.map(({ i, word }) => ({ i, middle: word ? 0 : mean(having.flatMap((post) => all.sketches.get(post)!.told[i] ?? [])) })),
     crowd: Array.from(crowds[0] ?? [], (_, i) => mean(crowds.map((crowd) => crowd[i]!))),
+    bends: bendsOf(having.map((i) => facts.posts[i]!.numbers.get(metric)!.map(({ at, value }) => ({ age: ageOf(at, facts.posts[i]!.postedAt!), y: Math.log1p(value) })))),
   };
 
   const posts = postsWith(context, all, layout, having, Infinity);
@@ -426,14 +475,14 @@ export function forecast({ layout, seen, explanations, accounts, beyond, true: s
     const row = Float64Array.from(seen, (i) => all[i]!);
     const still = Float32Array.from(row);
     still[still.length - 1] = 0;
-    return { account: sketch.account, all, row, more: beyond?.(still) ?? 0 };
+    return { account: sketch.account, all, row, bent: bentBy(layout.bends, age), more: beyond?.(still) ?? 0 };
   });
   return explanations.map((each) => {
     const size = seen.length;
-    const told = rows.map(({ account, all, row, more }) => {
+    const told = rows.map(({ account, all, row, bent, more }) => {
       const { mean, left, t } = ownOf(accounts.get(account), each);
       return {
-        mean: dot(row, each.effects) + mean + share * more, more, left, half: forwardBy(each.factor, t ? row.map((value, i) => value - left * t[i]!) : row),
+        mean: dot(row, each.effects) + bent + mean + share * more, more, left, half: forwardBy(each.factor, t ? row.map((value, i) => value - left * t[i]!) : row),
         // Of what nobody was ever told of, only how far such things may matter is known.
         fresh: all.map((value, i) => (known.has(i) ? 0 : value * Math.sqrt(each.matters[i]!))),
       };
@@ -457,7 +506,8 @@ export function onward(totals: Totals, { sketch, crowd }: Omit<Asked, "age">, re
   };
 }
 
-/** By how much a number grows with age, on the log scale. */
-export const growthOf = ({ explanations }: Totals): number => mean(explanations.map(({ effects }) => effects.at(-1)!));
-/** How much the words of a post move its number, as a typical multiple: a text vector has length one, so this is the spread of its effect. */
-export const wordsMatter = ({ explanations }: Totals): number => Math.exp(mean(explanations.map(({ matters }) => Math.sqrt(matters.at(-3)!))));
+/** How much of a number is its age, both on the log scale. */
+export function growthOf({ explanations, layout }: Totals): (age: number) => number {
+  const slope = mean(explanations.map(({ effects }) => effects.at(-1)!));
+  return (age) => slope * age + bentBy(layout.bends, age);
+}

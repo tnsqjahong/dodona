@@ -1,7 +1,7 @@
 // What really came of posts, person by person, and what that taught the world.
-import type { Facts } from "./facts.ts";
+import { build, type Facts } from "./facts.ts";
 import { firstMet } from "./openings.ts";
-import type { Raw } from "./raw.ts";
+import { knowable, type Raw } from "./raw.ts";
 import { mean } from "./solve.ts";
 import { compare, type Action, type Comparison, type Goal, type World } from "./world.ts";
 
@@ -54,18 +54,20 @@ export function cameOf(facts: Facts, ids: string[]): Came[] {
   });
 }
 
-/** The same raw facts as if nobody had looked yet at what came of these posts. */
-export function unseen(raw: Raw, posts: ReadonlySet<string>): Raw {
+/** The facts of that world, had nobody looked at these posts since they appeared. All else is as it was, also how far was looked. */
+export function unseen(raw: Raw, posts: ReadonlySet<string>, { facts: { at } }: World): Facts {
   const of = (post: string | null) => post !== null && posts.has(post);
   return {
-    accounts: raw.accounts,
-    posts: raw.posts.map((post) => ({
-      ...post, replyTo: of(post.replyTo) ? null : post.replyTo, quoteOf: of(post.quoteOf) ? null : post.quoteOf,
-    })),
-    interactions: raw.interactions.filter(({ post, via }) => !of(post) && !of(via)),
-    observations: raw.observations.filter(({ post }) => !of(post)),
-    words: raw.words,
-    unwatched: posts,
+    ...build(knowable({
+      accounts: raw.accounts,
+      posts: raw.posts.map((post) => ({
+        ...post, replyTo: of(post.replyTo) ? null : post.replyTo, quoteOf: of(post.quoteOf) ? null : post.quoteOf,
+      })),
+      interactions: raw.interactions.filter(({ post, via }) => !of(post) && !of(via)),
+      observations: raw.observations.filter(({ post }) => !of(post)),
+      words: raw.words,
+      unwatched: posts,
+    }, at)), at,
   };
 }
 

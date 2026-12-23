@@ -4,8 +4,11 @@
 import type { AccountRef, Batch } from "./batch.ts";
 import type { Raw, RawInteraction, RawPost } from "./raw.ts";
 
+// How files name accounts and posts is known here alone; to all else an id is only something to be compared.
 export const accountId = ({ channel, handle }: AccountRef) => JSON.stringify([channel, handle]);
 export const postId = (author: AccountRef, ref: string) => JSON.stringify([author.channel, author.handle, ref]);
+export const accountOf = (id: string): AccountRef => { const [channel, handle] = JSON.parse(id); return { channel, handle }; };
+export const refOf = (post: string): string => JSON.parse(post)[2];
 
 const time = (at: string | null) => (at === null ? null : Date.parse(at));
 

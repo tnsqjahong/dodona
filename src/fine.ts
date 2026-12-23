@@ -1,6 +1,5 @@
 // How finely things are worked out, all in one place. None of this says how the
-// world is or what may matter: twice as fine takes longer and gives the same
-// answers, only a little sharper (test/fine.test.ts). `anew` alone is a choice
+// world is or what may matter; finer takes longer. `anew` alone is a choice
 // between two costs: learning takes time, and until it is done again a world
 // that turned is read as it was before.
 export const FINE = {
@@ -49,6 +48,13 @@ export const FINE = {
   shown: 500,
   /** By how much one kind of thing must have grown before all is learned anew. */
   anew: 0.1,
-  /** Rounds in which the map comes to rest. */
+  /** Ages at which the growth of a number may bend. */
+  bends: 8,
+  /** The map: how many numbers say what someone moves for, rounds in which they get sharp, how many of those most alike pull each other close, how many others each pushes away, and rounds in which all comes to rest. `shift`: how freely those move who have a place already. */
+  alike: 16,
+  sharpen: 15,
+  near: 15,
+  pushes: 5,
+  shift: 0.01,
   rest: 200,
 };

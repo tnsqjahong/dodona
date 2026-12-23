@@ -2,11 +2,11 @@
 import { z } from "zod";
 
 /** Text a database can keep: no broken characters. */
-export const words = z.string().refine((text) => text.isWellFormed() && !text.includes("\0"), "깨진 글자가 있습니다");
-const label = words.min(1);
-const instant = z.iso.datetime({ offset: true });
+export const words = z.string().refine((text) => text.isWellFormed() && !text.includes("\0"), "there are broken characters");
+export const label = words.min(1);
+export const instant = z.iso.datetime({ offset: true });
 
-const AccountRef = z.strictObject({ channel: label, handle: label });
+export const AccountRef = z.strictObject({ channel: label, handle: label });
 
 /** Anything else that was seen, under any name: a number or a word. */
 export const Traits = z.record(label, z.union([z.number(), label]));

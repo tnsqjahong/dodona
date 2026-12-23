@@ -1,42 +1,27 @@
 #!/usr/bin/env node
 // The engine on one machine: data files and drafts in, what would happen out.
 import { readFile } from "node:fs/promises";
-import { z } from "zod";
-import { parseBatch, Traits as traitsShape, words } from "./batch.ts";
+import { parseBatch } from "./batch.ts";
 import { build } from "./facts.ts";
-import { accountId, gather, postId } from "./gather.ts";
+import { accountId, gather, postId, refOf } from "./gather.ts";
 import { market, marketFile } from "./market.ts";
 import { hoursFrom, newsSince, openings, waiting } from "./openings.ts";
 import { cameOf, lesson, unseen } from "./proof.ts";
+import { parseQuestion } from "./question.ts";
 import { knowable, type Raw } from "./raw.ts";
 import { score } from "./score.ts";
 import { watch } from "./watch.ts";
 import { compare, estimate, type Change } from "./world.ts";
 
-const label = words.min(1);
-const Account = z.strictObject({ channel: label, handle: label });
-const Question = z.strictObject({
-  goal: z.strictObject({ channel: label, metric: label }),
-  hours: z.number().positive(),
-  drafts: z.array(z.strictObject({
-    name: label,
-    actions: z.array(z.strictObject({
-      account: Account, at: z.iso.datetime({ offset: true }), text: words.nullable(), format: label.nullable(), traits: traitsShape.optional(),
-      replyTo: z.strictObject({ author: Account, ref: label }).nullable(), quoteOf: z.strictObject({ author: Account, ref: label }).nullable(),
-    })).min(1),
-  })).min(1),
-});
-
-const read = (paths: string[]) => Promise.all(paths.map(async (path) => {
+async function opened<T>(path: string, parse: (file: string) => T): Promise<T> {
   try {
-    return parseBatch(await readFile(path, "utf8"));
+    return parse(await readFile(path, "utf8"));
   } catch (error) {
     throw new Error(`${path}: ${(error as Error).message}`);
   }
-}));
-/** Now is when the files last looked. */
-const nowOf = (raw: Raw) => [...raw.posts, ...raw.interactions, ...raw.observations].reduce((last, { observedAt }) => Math.max(last, observedAt), 0);
-const factsOf = (raw: Raw) => build(knowable(raw, nowOf(raw)));
+}
+const read = (paths: string[]) => Promise.all(paths.map((path) => opened(path, parseBatch)));
+const factsOf = (raw: Raw) => build(knowable(raw));
 function ownOf(given: string) {
   const [channel, handle] = given.split(/\/(.*)/s);
   if (!channel || !handle) throw new Error(`not <channel/handle>: ${given}`);
@@ -44,19 +29,15 @@ function ownOf(given: string) {
 }
 
 async function ask(path: string, data: string[]) {
-  const question = Question.safeParse(JSON.parse(await readFile(path, "utf8")));
-  if (!question.success) throw new Error(`${path}: ${z.prettifyError(question.error)}`);
-  const { goal, hours, drafts } = question.data;
-  const raw = gather(await read(data), drafts.flatMap(({ actions }) => actions.map(({ account }) => account)));
+  const { goal, hours, names, candidates, own } = await opened(path, parseQuestion);
+  const raw = gather(await read(data), own);
   const posts = new Set(raw.posts.map(({ id }) => id));
-  const candidates = drafts.map(({ name, actions }) => actions.map(({ account, at, text, format, traits, replyTo, quoteOf }) => {
-    const [answered, quoted] = [replyTo, quoteOf].map((post) => post && postId(post.author, post.ref)) as [string | null, string | null];
-    for (const post of [answered, quoted]) if (post && !posts.has(post)) throw new Error(`${name}: answers or quotes a post that is not in the data`);
-    return { account: accountId(account), at: Date.parse(at), text, format, traits, replyTo: answered, quoteOf: quoted };
-  }));
+  candidates.forEach((actions, i) => {
+    for (const { replyTo, quoteOf } of actions) for (const post of [replyTo, quoteOf]) if (post && !posts.has(post)) throw new Error(`${names[i]}: answers or quotes a post that is not in the data: ${post}`);
+  });
   const people = new Map(raw.accounts.map(({ id, channel, handle }) => [id, { channel, handle }]));
-  const nameOf = (candidate: number | null | undefined) => (candidate == null ? null : drafts[candidate]!.name);
-  return { goal, hours, drafts, raw, posts, candidates, who: (accounts: string[]) => people.get(accounts[0]!)!, nameOf };
+  const nameOf = (candidate: number | null | undefined) => (candidate == null ? null : names[candidate]!);
+  return { goal, hours, names, raw, posts, candidates, who: (accounts: string[]) => people.get(accounts[0]!)!, nameOf };
 }
 const numbersOf = ({ numbers }: Change) => numbers.map(({ channel, metric, range }) => ({ channel, metric, ...range }));
 
@@ -64,12 +45,12 @@ const commands: Record<string, { takes: string; least: number; does: string; run
   compare: {
     takes: "<drafts.json> <data.json...>", least: 2, does: "what each draft would do, and which does most",
     async run(asked, ...data) {
-      const { goal, hours, drafts, raw, candidates, who, nameOf } = await ask(asked!, data);
+      const { goal, hours, names, raw, candidates, who, nameOf } = await ask(asked!, data);
       const { changes, best } = compare(estimate(factsOf(raw)), candidates, hours, goal);
       return {
         goal, hours, best: nameOf(best?.candidate),
         drafts: changes.map((change, i) => ({
-          name: drafts[i]!.name,
+          name: names[i],
           chanceBest: best?.chances[i] ?? null,
           numbers: numbersOf(change),
           expected: change.named,
@@ -83,17 +64,17 @@ const commands: Record<string, { takes: string; least: number; does: string; run
   proof: {
     takes: "<drafts.json> <channel/handle/ref> <data.json...>", least: 3, does: "who came of a post, and how it changed the answer",
     async run(asked, published, ...data) {
-      const { goal, hours, drafts, raw, posts, candidates, who, nameOf } = await ask(asked!, data);
+      const { goal, hours, names, raw, posts, candidates, who, nameOf } = await ask(asked!, data);
       const [, channel, handle, ref] = /^([^/]+)\/(.+)\/([^/]+)$/s.exec(published!) ?? [];
       const post = channel && handle && ref ? postId({ channel, handle }, ref) : "";
       if (!posts.has(post)) throw new Error(`not in the data: ${published}`);
       const world = estimate(factsOf(raw));
-      const without = estimate({ ...factsOf(unseen(raw, new Set([post]))), at: world.facts.at });
+      const without = estimate(unseen(raw, new Set([post]), world));
       const { before, after, people } = lesson(without, world, candidates, hours, goal);
       return {
         came: cameOf(world.facts, [post]).map(({ accounts, at, ...rest }) => ({ ...who(accounts), at: at && new Date(at).toISOString(), ...rest })),
         best: { before: nameOf(before.best?.candidate), after: nameOf(after.best?.candidate) },
-        drafts: drafts.map(({ name }, i) => ({
+        drafts: names.map((name, i) => ({
           name, before: numbersOf(before.changes[i]!), after: numbersOf(after.changes[i]!),
           people: people[i]!.map(({ accounts, before, after }) => ({ ...who(accounts), before, after })),
         })),
@@ -101,8 +82,8 @@ const commands: Record<string, { takes: string; least: number; does: string; run
     },
   },
   score: {
-    takes: "<data.json...>", least: 1, does: "how right it is on this data, next to a simple guess",
-    run: async (...paths) => score(gather(await read(paths))),
+    takes: "<channel/handle> <data.json...>", least: 2, does: "how right it is on this data, next to a simple guess",
+    run: async (own, ...paths) => score(gather(await read(paths), [ownOf(own!)])),
   },
   watch: {
     takes: "<channel/handle> <data.json...>", least: 2, does: "whom to look at next, nearest to this account first",
@@ -118,11 +99,11 @@ const commands: Record<string, { takes: string; least: number; does: string; run
       const hours = Number(back);
       if (!(hours > 0)) throw new Error(`not a number of hours: ${back}`);
       const raw = gather(await read(paths), [account]);
-      const [now, since] = [nowOf(raw), nowOf(raw) - hours * 3_600_000];
       const world = estimate(factsOf(raw));
       const { facts } = world;
+      const [now, since] = [facts.at, facts.at - hours * 3_600_000];
       const who = (ids: string[]) => { const { channel, handle } = facts.accounts.find(({ id }) => id === ids[0])!; return { channel, handle }; };
-      const shown = (id: string) => { const post = facts.posts.find((each) => each.id === id)!; return { ...who([facts.accounts[post.account]!.id]), ref: JSON.parse(id)[2], text: post.text }; };
+      const shown = (id: string) => { const post = facts.posts.find((each) => each.id === id)!; return { ...who([facts.accounts[post.account]!.id]), ref: refOf(id), text: post.text }; };
       const news = newsSince(estimate(build(knowable(raw, since))), facts);
       const others = facts.posts.filter(({ postedAt, person, channel }) => (postedAt ?? 0) > since && channel === account.channel && person !== facts.accounts.find(({ id }) => id === accountId(account))!.person);
       const plain = ({ post, at, people, ...rest }: ReturnType<typeof openings>[number]) =>

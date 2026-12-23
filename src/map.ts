@@ -1,89 +1,189 @@
-// The people as a map: whoever reacts to each other more than chance would have
-// it lies close together. That everyone reacts to a famous account now and then
-// says little; that someone does so three times as often as others says much.
+// The people as a map: whoever moves for the same things lies close together,
+// be it the same posts, the same people or the same words. Nobody says what
+// those things are; what everyone moves for says little, and what few do much.
 import type { Facts } from "./facts.ts";
 import { FINE } from "./fine.ts";
-import { countTail, striking } from "./solve.ts";
-import { stepsFromCompany } from "./watch.ts";
+import { random } from "./solve.ts";
 
+type Spot = { x: number; y: number };
 export type Map2D = {
-  /** `x` and `y` between 0 and 1. `steps`: 0 is the company, 1 someone it met, null someone no path leads to. */
-  people: { accounts: string[]; x: number; y: number; steps: number | null; did: number }[];
-  /** Pairs of places in `people` who reacted to each other more than chance would have it: how often, and how many times as often as by chance. */
-  ties: { a: number; b: number; times: number; over: number }[];
+  /** Only how far apart they lie says anything. `did`: how much was seen of them. */
+  people: ({ accounts: string[]; company: boolean; did: number } & Spot)[];
+  /** What those at a place come for more than others do; the plainest first. */
+  words: ({ word: string } & Spot)[];
 };
 
-/** The `count` people nearest to the company; among equals those who do more. */
-export function mapOf(facts: Facts, count: number): Map2D {
-  const steps = stepsFromCompany(facts);
-  const did = facts.people.map(({ posts, reactedTo }) => posts.length + reactedTo.length);
-  const chosen = facts.people.map((_, person) => person)
-    .sort((a, b) => (steps.get(a) ?? Infinity) - (steps.get(b) ?? Infinity) || did[b]! - did[a]! || a - b).slice(0, count);
-  const place = new Map(chosen.map((person, i) => [person, i]));
-  const times = new Map<string, { a: number; b: number; times: number }>();
-  // How often each does something about others and others about them at all, to say what chance alone would tie.
-  const [gave, got] = [facts.people.map(() => 0), facts.people.map(() => 0)];
-  let all = 0;
-  const pass = (from: number, to: number) => {
-    gave[from]! += 1;
-    got[to]! += 1;
-    all += 1;
-    const [one, other] = [place.get(from), place.get(to)];
-    if (one === undefined || other === undefined) return;
-    const [a, b] = one < other ? [one, other] : [other, one];
-    const tie = times.get(`${a} ${b}`);
-    if (tie) tie.times += 1;
-    else times.set(`${a} ${b}`, { a, b, times: 1 });
-  };
-  for (const { person, reactors } of facts.posts) for (const reactor of reactors.keys()) pass(reactor, person);
-  for (const { from, to } of facts.bonds) pass(from, to);
-  const ties = striking([...times.values()].map((tie) => {
-    const [a, b] = [chosen[tie.a]!, chosen[tie.b]!];
-    const byChance = (gave[a]! * got[b]! + gave[b]! * got[a]!) / all;
-    return { ...tie, over: tie.times / byChance, luck: countTail(tie.times, byChance) };
-  })).map(({ luck: _, ...tie }) => tie);
-  const at = settle(chosen.length, ties);
+/** Something people moved for: who did, and what it was about, each thing as far as it is that. */
+type Thing = { who: number[]; about: { column: number; weight: number }[] };
+
+/** `before`: where accounts lay on an earlier map; they stay about where they were, and whoever is new finds a place among them. */
+export function mapOf(facts: Facts, before: ReadonlyMap<string, Spot> = new Map()): Map2D {
+  const said = facts.posts.map(({ text }) => wordsOf(text));
+  const { things, columns } = thingsOf(facts, said);
+  const alike = likenessOf(facts.people.length, things, columns);
+  const near = nearestOf(alike);
+  const ids = facts.people.map(({ accounts }) => accounts.map((account) => facts.accounts[account]!.id));
+  const at = settle(alike, near, ids.map((accounts) => accounts.flatMap((id) => before.get(id) ?? [])[0] ?? null));
   return {
-    people: chosen.map((person, i) => ({
-      accounts: facts.people[person]!.accounts.map((account) => facts.accounts[account]!.id), ...at[i]!, steps: steps.get(person) ?? null, did: did[person]!,
-    })),
-    ties,
+    people: facts.people.map(({ accounts, posts, reactedTo }, i) =>
+      ({ accounts: ids[i]!, company: accounts.some((account) => facts.accounts[account]!.company), did: posts.length + reactedTo.length, ...at[i]! })),
+    words: spokenOf(said, things.slice(0, facts.posts.length).map(({ who }) => who), near, at),
   };
 }
 
-/** Everyone pushes everyone away, ties pull together, and it cools until it rests (Fruchterman and Reingold). Always the same for the same people. */
-function settle(n: number, ties: Map2D["ties"]): { x: number; y: number }[] {
-  const rest = 1 / Math.sqrt(Math.max(n, 1));
-  // A sunflower to start from: evenly spread, no two in one place.
-  const at = Array.from({ length: n }, (_, i) => ({ x: Math.sqrt(i / n) * Math.cos(i * 2.399963), y: Math.sqrt(i / n) * Math.sin(i * 2.399963) }));
-  const rounds = FINE.rest;
-  for (let round = 0; round < rounds; round++) {
-    const push = at.map(() => ({ x: 0, y: 0 }));
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < i; j++) {
-        const [x, y] = [at[i]!.x - at[j]!.x, at[i]!.y - at[j]!.y];
-        const force = (rest * rest) / Math.max(x * x + y * y, 1e-6);
-        push[i]!.x += x * force; push[i]!.y += y * force;
-        push[j]!.x -= x * force; push[j]!.y -= y * force;
+const wordsOf = (text: string | null): string[] => [...new Set(text?.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+const middle = (spots: Spot[]): Spot => ({ x: spots.reduce((sum, { x }) => sum + x, 0) / spots.length, y: spots.reduce((sum, { y }) => sum + y, 0) / spots.length });
+
+/** A post is about itself, whoever made it, its words, and whatever else is told of it in words; what is done about a person is about that person. */
+function thingsOf({ posts, bonds }: Facts, said: string[][]): { things: Thing[]; columns: number } {
+  const known = new Map<string, number>();
+  const column = (...name: (string | number)[]) => { const key = JSON.stringify(name); if (!known.has(key)) known.set(key, known.size); return known.get(key)!; };
+  const shared = (names: (string | number)[][]) => names.map((name) => ({ column: column(...name), weight: 1 / names.length }));
+  const things = posts.map(({ person, reactors, format, traits }, i): Thing => ({
+    who: [...new Set([person, ...reactors.keys()])],
+    about: [
+      ...shared([["post", i]]), ...shared([["person", person]]), ...shared(said[i]!.map((word) => ["word", word])),
+      ...shared(Object.entries({ ...traits, ...(format !== null && { format }) }).flatMap(([name, value]) => (typeof value === "string" ? [["trait", name, value]] : []))),
+    ],
+  }));
+  for (const { from, to } of bonds) things.push({ who: [from, to], about: shared([["person", to]]) });
+  return { things, columns: known.size };
+}
+
+/**
+ * Everyone as a few numbers, such that two people have like ones who move for
+ * like things (the leading singular vectors of who moved for what, each thing
+ * counted for less the more often it is met).
+ */
+function likenessOf(people: number, things: Thing[], columns: number): Float64Array[] {
+  const [did, met] = [new Float64Array(people), new Float64Array(columns)];
+  for (const { who, about } of things) {
+    const all = about.reduce((sum, { weight }) => sum + weight, 0);
+    for (const person of who) did[person]! += all;
+    for (const { column, weight } of about) met[column]! += weight * who.length;
+  }
+  const less = did.map((each) => (each ? 1 / Math.sqrt(each) : 0));
+  /** What people alike to these move for, and back to who moves for that. */
+  const spread = (from: Float64Array) => {
+    const [through, to] = [new Float64Array(columns), new Float64Array(people)];
+    for (const { who, about } of things) {
+      const sum = who.reduce((all, person) => all + from[person]! * less[person]!, 0);
+      for (const { column, weight } of about) through[column]! += weight * sum;
+    }
+    for (const { who, about } of things) {
+      const sum = about.reduce((all, { column, weight }) => all + (weight * through[column]!) / met[column]!, 0);
+      for (const person of who) to[person]! += sum * less[person]!;
+    }
+    return to;
+  };
+  const next = random(1);
+  // The first only says who does much, and is left out.
+  let found = [did.map((each) => Math.sqrt(each)), ...Array.from({ length: FINE.alike }, () => new Float64Array(people).map(() => next() - 0.5))];
+  let sizes: number[] = [];
+  for (let round = 0; round < FINE.sharpen; round++) {
+    apart(found);
+    found = found.map(spread);
+    sizes = found.map((each) => lengthOf(each));
+  }
+  apart(found);
+  return Array.from({ length: people }, (_, person) => {
+    const own = Float64Array.from(found.slice(1), (each, k) => each[person]! * sizes[k + 1]!);
+    const length = lengthOf(own);
+    return length ? own.map((value) => value / length) : own;
+  });
+}
+const lengthOf = (values: Float64Array): number => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+/** Makes each say only what none before it does (Gram and Schmidt). */
+function apart(all: Float64Array[]): void {
+  all.forEach((each, i) => {
+    for (const other of all.slice(0, i)) {
+      const both = each.reduce((sum, value, k) => sum + value * other[k]!, 0);
+      for (let k = 0; k < each.length; k++) each[k]! -= both * other[k]!;
+    }
+    const length = lengthOf(each) || 1;
+    for (let k = 0; k < each.length; k++) each[k]! /= length;
+  });
+}
+
+/** For everyone, those most alike to them. */
+function nearestOf(people: Float64Array[]): number[][] {
+  const told = people.map((each) => each.some(Boolean));
+  return people.map((mine, i) => {
+    if (!told[i]) return [];
+    const nearest: { other: number; like: number }[] = [];
+    for (let other = 0; other < people.length; other++) {
+      if (other === i || !told[other]) continue;
+      const theirs = people[other]!;
+      let like = 0;
+      for (let k = 0; k < mine.length; k++) like += mine[k]! * theirs[k]!;
+      if (nearest.length === FINE.near && like <= nearest.at(-1)!.like) continue;
+      const place = nearest.findIndex((each) => each.like < like);
+      nearest.splice(place < 0 ? nearest.length : place, 0, { other, like });
+      if (nearest.length > FINE.near) nearest.pop();
+    }
+    return nearest.map(({ other }) => other);
+  });
+}
+
+/** Those alike pull each other close, everyone pushes away whoever they happen on, and it cools until it rests (McInnes, Healy and Melville). */
+function settle(alike: Float64Array[], near: number[][], before: (Spot | null)[]): Spot[] {
+  const next = random(2);
+  const old = before.some(Boolean);
+  // Everyone starts where they are roughly: by the two things that tell people apart most. A little off, so that no two are in one place.
+  const at = before.map((spot, i): Spot => (spot ? { ...spot } : { x: 10 * alike[i]![0]! + next() - 0.5, y: 10 * alike[i]![1]! + next() - 0.5 }));
+  if (old) before.forEach((spot, i) => {
+    const known = near[i]!.flatMap((other) => before[other] ?? []);
+    if (!spot && known.length) { const { x, y } = middle(known); at[i] = { x: x + next() - 0.5, y: y + next() - 0.5 }; }
+  });
+  for (let round = 0; round < FINE.rest; round++) {
+    // Whoever has a place already only shifts a little.
+    const warmth = (old ? FINE.shift : 1) * (1 - round / FINE.rest);
+    near.forEach((others, i) => {
+      const mine = at[i]!;
+      for (const other of others) {
+        const theirs = at[other]!;
+        const [x, y] = [mine.x - theirs.x, mine.y - theirs.y];
+        const pull = (0.5 * warmth) / (1 + x * x + y * y);
+        mine.x -= x * pull; mine.y -= y * pull;
+        theirs.x += x * pull; theirs.y += y * pull;
+        for (let k = 0; k < FINE.pushes; k++) {
+          const someone = at[Math.floor(next() * at.length)]!;
+          const [x, y] = [mine.x - someone.x, mine.y - someone.y];
+          const far = x * x + y * y;
+          const push = Math.min(4, warmth / ((0.01 + far) * (1 + far)));
+          mine.x += x * push; mine.y += y * push;
+        }
       }
-      // A pull to the middle, as strong as all the pushing is at the rim, keeps those without ties on the map.
-      push[i]!.x -= at[i]!.x; push[i]!.y -= at[i]!.y;
-    }
-    for (const { a, b, over } of ties) {
-      const [x, y] = [at[a]!.x - at[b]!.x, at[a]!.y - at[b]!.y];
-      const force = (Math.hypot(x, y) / rest) * Math.log(over) * 0.3;
-      push[a]!.x -= x * force; push[a]!.y -= y * force;
-      push[b]!.x += x * force; push[b]!.y += y * force;
-    }
-    const warmth = 0.1 * (1 - round / rounds);
-    at.forEach((spot, i) => {
-      const length = Math.hypot(push[i]!.x, push[i]!.y) || 1;
-      spot.x += (push[i]!.x / length) * Math.min(length, warmth);
-      spot.y += (push[i]!.y / length) * Math.min(length, warmth);
     });
   }
-  const [xs, ys] = [at.map(({ x }) => x), at.map(({ y }) => y)];
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  const span = Math.max(Math.max(...xs) - left, Math.max(...ys) - top) || 1;
-  return at.map(({ x, y }) => ({ x: (x - left) / span, y: (y - top) / span }));
+  return at;
+}
+
+/**
+ * The words that tell a place apart: those alike there came to posts with them
+ * more often than people anywhere do. Each is told where that is plainest, if it
+ * is plainer than the plainest of so many places would be by chance. Several of
+ * them at one post say no more than one does.
+ */
+function spokenOf(said: string[][], posts: number[][], near: number[][], at: Spot[]): Map2D["words"] {
+  const came = near.map((): number[] => []);
+  posts.forEach((who, post) => { for (const person of who) came[person]!.push(post); });
+  const usual = new Map<string, number>();
+  let all = 0;
+  posts.forEach((who, post) => { all += who.length; for (const word of said[post]!) usual.set(word, (usual.get(word) ?? 0) + who.length); });
+  const best = new Map<string, { plain: number; here: number[] }>();
+  near.forEach((others, person) => {
+    const here = [person, ...others];
+    const times = here.flatMap((each) => came[each]!);
+    const counts = new Map<string, number>();
+    for (const post of times) for (const word of said[post]!) counts.set(word, (counts.get(word) ?? 0) + 1);
+    const apart = new Set(times).size / times.length;
+    for (const [word, count] of counts) {
+      const expected = (times.length * usual.get(word)!) / all;
+      if (count <= expected) continue;
+      const plain = apart * (count * Math.log(count / expected) - count + expected);
+      if (plain > (best.get(word)?.plain ?? Math.log(near.length))) best.set(word, { plain, here });
+    }
+  });
+  return [...best].sort(([a, x], [b, y]) => y.plain - x.plain || a.localeCompare(b)).map(([word, { here }]) => ({ word, ...middle(here.map((each) => at[each]!)) }));
 }

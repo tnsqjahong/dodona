@@ -32,7 +32,8 @@ export function peopleIn(facts: Facts): Listed[] {
 export type Portrait = {
   accounts: Name[];
   facts: {
-    posts: { id: string; at: string | null; text: string | null; channel: string; reactors: number }[];
+    /** `numbers`: what was last read of it. */
+    posts: { id: string; at: string | null; text: string | null; channel: string; reactors: number; numbers: Record<string, number> }[];
     reactedTo: { id: string; at: string | null; text: string | null; author: Name; kinds: string[] }[];
     /** About whose posts they do something, and who does about theirs. */
     ties: { person: Name; theirs: number; back: number }[];
@@ -68,8 +69,8 @@ export function whoIs({ facts, people }: World, account: string): Portrait | nul
   return {
     accounts: named(facts, found.person),
     facts: {
-      posts: posts.toSorted(byPost(facts)).map((i) => facts.posts[i]!).map(({ id, postedAt, text, channel, reactors }) =>
-        ({ id, at: iso(postedAt), text, channel, reactors: reactors.size })),
+      posts: posts.toSorted(byPost(facts)).map((i) => facts.posts[i]!).map(({ id, postedAt, text, channel, reactors, numbers }) =>
+        ({ id, at: iso(postedAt), text, channel, reactors: reactors.size, numbers: Object.fromEntries([...numbers].map(([metric, readings]) => [metric, readings.at(-1)!.value])) })),
       reactedTo: reactedTo.toSorted(byPost(facts)).map((i) => {
         const { id, text, person, reactors } = facts.posts[i]!;
         const { kinds, at } = reactors.get(found.person)!;

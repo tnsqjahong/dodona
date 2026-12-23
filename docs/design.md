@@ -1,301 +1,307 @@
-# 설계
+# Design
 
-**회사와 그 고객과 시장의 사람 하나하나로 이루어진 월드를 원본에서 계산해 세우고,
-행동을 그 월드에 먼저 실행해, 누가 왜 움직이는지 보고 결정하게 한다.**
+**Work out, from raw data, a world made of the company, its customers and every single person in the market; run an
+action in that world first; see who moves and why; then decide.**
 
-구조의 모든 결정은 이 문장에서 나온다. 이 문장에 쓰이지 않는 것은 만들지 않는다. 이
-문서의 "회사"는 엔진으로 자기 행동을 실행해 보는 쪽이다.
+Every decision about the structure follows from this sentence. What does not serve it is not built. "The company" in
+this document is whoever uses the engine to try out what they are about to do.
 
-## 철학
+## Philosophy
 
-**핵심은 판단이다.** 제안은 얼마든지 나온다. 그런데 그대로 하면 무슨 일이 일어나는지
-모르면 좋은지 나쁜지 말할 수 없다. Dodona가 주는 것은 제안도, 추려진 목록도 아니라
-판단할 수 있는 상태다.
+**The point is judgment.** Suggestions are easy to come by. But without knowing what would happen if one were followed,
+nobody can say whether it is good or bad. What Dodona gives is neither a suggestion nor a shortlist, but a state in which
+one can judge.
 
-**판단을 가능하게 하는 것은 개인으로 이루어진 월드다.** 시장은 평균이 아니라
-사람들이다. "반응 40"은 판단의 근거가 못 된다. 어떤 40명이 왜 움직이는지를 알아야
-한다. 이미 회사를 아는 40명과 처음 보는 40명은 다른 결과다.
+**What makes judgment possible is a world of individuals.** A market is not an average; it is people. "40 reactions" is no
+ground for a judgment. One has to know which 40 would move, and why. Forty who already know the company and forty who never
+met it are different results.
 
-**결정의 모형이다.** [팔란티어의 온톨로지](https://www.palantir.com/docs/foundry/ontology/why-ontology)처럼
-데이터가 아니라 결정을 중심에 둔다.
+**It is a model of a decision.** Like [Palantir's ontology](https://www.palantir.com/docs/foundry/ontology/why-ontology), it
+puts the decision at the center, not the data.
 
-| | Dodona에서 |
+| | In Dodona |
 |---|---|
-| 데이터 | 사람(고객과 시장), 글, 반응, 서로의 연결 |
-| 로직 | 추정 모델과 `compare`. 바꿔 끼울 수 있다 |
-| 시나리오 | 월드 위에 행동을 실행해 본 결과. 원래 월드는 그대로 |
-| 액션 | 고른 행동을 현실에 한다. 결과가 다시 원본으로 돌아온다 |
+| Data | People (customers and the market), posts, reactions, the ties between them |
+| Logic | The model and `compare`. Can be replaced |
+| Scenario | What comes of running an action in the world. The world itself stays as it was |
+| Action | The chosen one is done for real. Its result comes back as raw data |
 
-**월드를 먼저 세운다.** 어떤 결정이든 월드가 필요하므로 결정 하나에 맞춰 월드를 좁히지
-않는다. 새 결정이 생기면 목표가 하나 늘 뿐, 그 결정만의 계산을 만들지 않는다.
+**The world comes first.** Any decision needs the world, so the world is not narrowed to fit one decision. A new kind of
+decision adds one more goal; it does not get a calculation of its own.
 
-초안은 사람이 써도 AI가 써도 같은 월드에 실행된다. 글쓰기는 Dodona가 하는 일이 아니다.
+A draft is run in the same world whether a person or an AI wrote it. Writing is not what Dodona does.
 
-## 흐름
+## Flow
 
 ```
-원본 파일 → gather → knowable → build → estimate → compare
-   ↑        모으기    그때까지    사실     월드       초안을 실행
+raw files → gather → knowable → build → estimate → compare
+   ↑        collect    by then    facts    world      run the drafts
    │                                                  ↓
-   └──────────── 관측 ←── 실제로 한다 ←── 사람이 결정한다
+   └──────────── observed ←── done for real ←── a person decides
                    ↓
-        cameOf 누가 왔나 · lesson 월드가 무엇을 배웠나
+        cameOf: who came · lesson: what the world learned
 ```
 
 ```ts
-gather(batches, own): Raw           // 형식에 맞는 파일들을 하나로. 순서는 상관없다
-knowable(raw, t)                    // t까지 관측된 것만
-build(raw): Facts                   // 회사, 사람, 연결. 일어난 일만
-estimate(facts, { formulas, more }): World  // 사실 + 추정. 식과 변수를 더 줄 수 있다
-loreOf(world), packLore, unpackLore // 배운 것만 떼어 낸다. 자료가 아무리 많아도 작다
-recall(facts, lore): World          // 배운 것은 그대로 두고, 지금까지 아는 것을 모두 담은 월드
-stageOf(facts)                      // 다시 배울 때가 되면 달라지는 말
-pack(world), unpack(bytes)          // 다 세운 월드를 저장하고 다시 연다
-compare(world, candidates, hours, goal)  // 후보마다 누가 움직이고 숫자가 얼마나 되나. 행동은 글과 같은 말로 적는다
-score(raw)                          // 숨긴 글로 채점. testsOf, mark, summedUp으로 나눠서도 한다
-watch(facts)                        // 다음에 볼 사람, 회사와 가까운 순서
-newsSince(before, facts)            // 그때의 월드가 예상한 것보다 크게 넘친 글과 사람
-waiting(facts)                      // 회사에 말을 걸고 답을 못 받은 사람
-openings(world, account, where, hours, most, best)  // 어디에, 언제 하면 많이 움직이나
-mapOf(facts, count)                 // 관계 지도
-learned(world.people)               // 월드가 배운 값
-cameOf(facts, posts)                // 그 글에 온 사람 한 명 한 명
-lesson(without, world, candidates, hours, goal)  // 결과가 월드에 가르친 것
-record(kept)                        // 지금까지의 예측이 얼마나 맞았나
+gather(batches, own): Raw           // files of the format as one; their order does not matter
+knowable(raw, t)                    // what had been observed by t, or all of it; and when anyone last looked
+build(raw): Facts                   // the company, people, ties; only what happened
+estimate(facts, { formulas, more }): World  // facts + estimates; formulas and variables can be added
+loreOf(world), packLore, unpackLore // only what was learned; little, however much data there is
+recall(facts, lore): World          // all that is known by now, read by what was learned before
+stageOf(facts)                      // a word that changes when it is time to learn anew
+pack(world), unpack(bytes)          // keep a finished world and open it again
+compare(world, candidates, hours, goal)  // for each candidate, who moves and how large the numbers get; actions are told in the same words as posts
+score(raw)                          // scored on unseen posts; piece by piece with testsOf, mark, summedUp
+watch(facts)                        // whom to look at next, nearest to the company first
+newsSince(before, facts)            // posts and people that went far beyond what the world of then expected
+waiting(facts)                      // those who spoke to the company and got no answer
+openings(world, account, where, hours, most, best)  // where and when acting would move many
+mapOf(facts, before)                // the people as a map; given an earlier map, it goes on from there
+learned(world.people)               // the values the world has learned
+cameOf(facts, posts)                // everyone who came to those posts, one by one
+lesson(without, world, candidates, hours, goal)  // what a result taught the world
+record(kept)                        // how right the forecasts have been so far
 ```
 
-- `compare`는 `World`만 받는다. 원본도 실제 결과도 들어갈 자리가 없어서, 미래 정보가
-  새는 것을 타입이 막는다. 경계는 `knowable` 한 곳이다.
-- 시점의 기준은 받은 시각이 아니라 **관측 시각** 하나다.
-- 사실을 세우는 `build`와 짐작하는 `estimate`를 나눈다. 모델이 바뀌어도 사실은 그대로다.
+- `compare` takes only a `World`. There is no place for raw data or real results, so the types keep the future from
+  leaking in. The one boundary is `knowable`.
+- What counts as known at a time goes by **when it was observed**, not when it was received.
+- `build` states facts and `estimate` guesses, and they are kept apart. Facts stay as they are when the model changes.
 
-## 계산
+## Calculation
 
-**사람이 어떻게 움직이는지에 손으로 정한 값이 없다.** 무엇이 얼마나 중요한지, 얼마나 봐야 그 사람답다고 할지, 지난
-일이 얼마나 빨리 옅어지는지까지 모두 변수이고, 값은 **지난 일을 바로 그 전까지의 자료로
-맞혀 보았을 때 가장 잘 맞는 것**이다. 자료가 쌓이면 처음부터 다시 정해지므로,
-쌓일수록 스스로 나아진다. 정말 나아지는지는 `score`의 `over`가 자료가 두 배가 될 때마다 보여준다.
+**Nothing about how people move is set by hand.** What matters how much, how much must be seen before someone counts as
+themselves, how fast the past fades: all of it is variable, and each value is **the one that best foretells what happened
+from the data just before it**. As data grows everything is set again from the start, so it improves by itself. Whether it
+really does is shown by `over` in `score`, each time there is twice as much data.
 
-**무엇을 묻든 구조는 하나다.** 누가 오나, 와서 무엇을 하나, 숫자가 얼마나 되나는 물음만 다르다.
-셋 모두 같은 것을 보고, 같은 식들에게 묻고, 같은 방식으로 옛일을 옅게 한다.
+**Whatever is asked, the structure is one.** Who comes, what they do when they come and how large the numbers get differ
+only in the question. All three look at the same things, ask the same formulas, and let the past fade in the same way.
 
-- **글을 보는 눈은 하나다**(`sketch.ts`). 모은 글이든 초안이든 사람들이 보기 전의 모습을 한 번 그리고,
-  모두 그것을 본다. 변수 목록도 하나다(`features.ts`). 어느 변수가 어느 물음에 중요한지는 데이터가
-  정한다. 새 변수를 더하면 세 물음이 모두 듣는다.
-- **옛일은 한 가지 방식으로 옅어진다**(`halfLife`, `fading`). 물음마다 며칠이 지나면 배울 것이 절반이
-  되는지를 찾는다. 최근의 일을 몇 토막으로 나누고, 토막마다 그 앞의 일만으로 맞혀 보아 어느 속도가
-  맞는지 본다. 옅어진다는 증거가 있는 만큼만 옅어지고, 증거가 없으면 그대로 둔다.
+- **There is one view of a post** (`sketch.ts`). Whether collected or a draft, it is drawn once as it was before anyone saw
+  it, and everything looks at that. There is one list of variables too (`features.ts`). Which variable matters to which
+  question is decided by data. Add a variable, and all three questions hear it.
+- **The past fades in one way** (`halfLife`, `fading`). For each question it is found out after how many days there is half
+  as much to learn. The recent past is cut into stretches, each is foretold from what came before it, and the pace that
+  does best is taken. It fades only as far as there is evidence that it does; with none, it stays.
 
-**아는 것과 배운 것은 다르다.** 누가 무엇을 했는지는 새로 볼 때마다 달라지고, 사람과 숫자가 어떻게
-움직이는지는 모든 자료에서 함께 배우므로 조금 더 본다고 거의 달라지지 않는다. 그래서 아는 것은
-언제나 지금까지의 전부이고(`recall`), 배운 것은 어느 한 종류의 자료라도 충분히 늘거나 처음 보는
-종류가 나타났을 때 전부 다시 배운다(`stageOf`). 그사이의 답은 새로 배운 것과 같아야 한다
-(`test/recall.test.ts`). 과거의 월드를 물을 때도 그때까지 배운 것만 쓴다.
+**What is known and what was learned are not the same.** Who did what changes with every look. How people and numbers go
+is learned from all data together, and a little more hardly moves it. So what is known is always everything up to now
+(`recall`), and what was learned is learned anew, all of it, once some kind of data has grown enough or a kind never seen
+before turns up (`stageOf`). When a world of the past is asked, it uses only what had been learned by then.
 
-그래도 사람이 정하는 것이 셋 있다.
+Three things are still set by people.
 
-- **어떻게 말할지**(`SURE`, 80%). 범위를 얼마나 넓게 말하고, 언제 최고라고 하는가. 말할 때만 쓰고
-  배울 때는 쓰지 않는다.
-- **얼마나 촘촘히 계산할지**(`fine.ts`). 두 배로 촘촘히 해도 답이 같은지 테스트한다.
-- **얼마나 자주 다시 배울지**(`fine.ts`의 `anew`, 어느 한 종류가 10% 늘 때). 세상이 그대로면 답이
-  같지만, 갑자기 바뀌면 다시 배울 때까지 전처럼 읽는다. 배우는 시간과 맞바꾸는 값이다.
+- **How to put it** (`SURE`, 80%): how wide a range to state, and when to call something the best. It is used in telling,
+  never in learning.
+- **How finely to compute** (`fine.ts`). Finer takes longer and is only a little sharper.
+- **How often to learn anew** (`anew` in `fine.ts`, when one kind of data has grown by 10%). If the world stays as it is the
+  answers are the same; if it turns suddenly, it is read as before until the next time. This is traded against the time
+  learning takes.
 
-**임의로 막지 않는다.** 드문 낱말, 적은 사례, 많은 변수를 숫자로 잘라 버리지 않는다. 대신
-얼마나 믿을지를 계산한다.
+**Nothing is cut off arbitrarily.** Rare words, few cases and many variables are not thrown out by some number. Instead it is
+worked out how far to believe them.
 
-- **있다, 없다로 자르지 않는다.** 희미한 것이 우연인지 아닌지는 더 봐야 안다. 그래서 버리지 않고
-  희미하게 믿는다. 다시 보일수록 더 믿고, 다시 보이지 않으면 저절로 옅어진다. 변수, 식, 데려오는
-  힘, 습관이 옅어지는 속도가 모두 그렇다.
-- **설명을 하나로 고르지 않는다.** 문구 때문인지, 온 사람 때문인지, 시각 때문인지 데이터로 가를 수
-  없을 때가 있다. 그때는 어느 쪽이라고 정하지 않고, 본 것을 비슷하게 설명하는 여러 설명을 함께
-  들고 간다. 더 볼수록 맞지 않는 설명이 떨어져 나간다.
-- **증거는 글과 사람 단위로 센다.** 글 하나에 백 명이 반응해도 그 글에 대한 증거는 하나다. 같은
-  글, 같은 사람의 사례들이 얼마나 함께 움직이는지를 재서 그만큼 덜 믿는다. 뜻 없는 낱말이
-  수백 개 들어와도 예측이 나빠지지 않는 까닭이다.
-- **적게 봤으면 범위가 넓다.** 여러 설명이 저마다 다른 답을 하기 때문이다. 다른 곳을 셋만 봤어도
-  80%라고 한 범위는 80% 맞는다.
-- **나중에 본 것으로 앞일을 배우지 않는다.** 글마다 그 글이 올라오기 전에 본 값만 쓴다.
+- **No yes-or-no cuts.** Whether something faint is chance takes more looking to tell. So it is not thrown away but faintly
+  believed: more as it shows again, and less by itself if it does not. That goes for variables, formulas, the power to
+  bring others along, and how fast habits fade.
+- **No single explanation is picked.** Sometimes data cannot tell whether it was the words, the people who came, or the
+  hour. Then it does not settle on one, but carries along the many explanations that account for what was seen about
+  equally well. As more is seen, those that do not fit fall away.
+- **Evidence is counted by post and by person.** A hundred reactions to one post are one piece of evidence about that post.
+  How far cases of the same post or person move together is measured, and they are believed that much less.
+- **Little seen means a wide range**, since the explanations each say something else.
+- **Nothing seen later is used to learn about what came before.** For each post only values seen before it went up are used.
 
-### 무엇이 변수가 되나
+### What becomes a variable
 
-어느 글에나 있는 것이 먼저 있고, **들어온 데이터에 있는 것이 모두 그 뒤에 붙는다**
-(`features.ts`). 코드는 그 이름이 무슨 뜻인지 모른다. 새 종류의 데이터를 넣기 시작하면, 다음에 월드를 세울 때 변수가 하나 늘어난다.
+First comes what every post has, and then **everything there is in the data** (`features.ts`). The code does not know what
+the names mean. Start putting in a new kind of data, and the next world has one more variable.
 
-| 데이터 | 변수 |
+| Data | Variables |
 |---|---|
-| 어느 글에나 있는 것 | 길이(`length`), 시각과 요일(`day`, `week`), 시간이 지나며 달라진 흐름(`drift`), 얼마나 조용했다가 올렸나(`gap`), 바로 앞의 자기 글과 얼마나 비슷한가(`again`), 남들이 요즘 비슷한 말을 얼마나 했나(`air`), 답글이나 인용인가(`answer`, `quote`), 원래 글의 크기와 나이(`original …`, `waited`) |
-| 글의 형식과 `traits` | 글이 그러한가. 그리고 이 사람이 그런 글을 좋아하나(`likes …`) |
-| 계정의 숫자와 낱말 | 글쓴이가 그러한가(`author …`), 볼 사람이 그러한가(`person …`), 둘이 같은가 |
-| 글과 계정에 같은 이름 | 글과 사람이 같은가 |
-| 사람이 사람에게 한 일(팔로우, 언급) | 볼 사람이 글쓴이에게 했나(`bond: …`), 글쓴이가 그 사람에게 했나(`bond back: …`), 얼마나 최근인가 |
-| 제품으로 한 일(가입, 구매) | 전에 한 적이 있나(`did: …`) |
-| 바깥 세상 | 그때 어떠했나, 한 시간 전부터 몇 달 전까지와 견주어 얼마나 달라졌나(`world …`) |
+| What every post has | Length (`length`), hour and weekday (`day`, `week`), what changes as time goes on (`drift`), how long it had been quiet (`gap`), how like the author's last post it is (`again`), how much others said the like lately (`air`), whether it is an answer or a quote (`answer`, `quote`), the size and age of the original (`original …`, `waited`) |
+| A post's format and `traits` | Whether the post is so, and whether this person likes such posts (`likes …`) |
+| An account's numbers and words | Whether the author is so (`author …`), whether the viewer is so (`person …`), whether they are the same |
+| A name shared by post and account | Whether the post and the person are the same in it |
+| What people do to people (follow, mention) | Whether the viewer did it to the author (`bond: …`), whether the author did it to them (`bond back: …`), and how lately |
+| What is done with products (sign up, buy) | Whether they did it before (`did: …`) |
+| The world outside | How it was then, and how much it had changed against an hour to months before (`world …`) |
 
-**행동도 글과 같은 말로 적는다.** 모은 글에 적을 수 있는 것은 초안에도 모두 적을 수 있다. 답글과
-인용은 `replyTo`와 `quoteOf`이고, 어디에 놓이는지, 누구에게 보이는지, 얼마가 드는지는 `traits`다.
-전단지라면 `{ "surface": "station", "copies": 3000, "cost": 200000 }`이다. 보일 사람은 글과 계정에
-같은 이름을 쓰면 된다. 글의 `city`와 계정의 `city`가 같은 사람이 더 오는지 데이터가 말한다.
-숫자는 있다는 것도 변수가 된다(`post cost: any`). 모든 글에서 똑같았던 변수는 할 말이 없으므로 뺀다.
+**An action is told in the same words as a post.** Whatever can be written of a collected post can be written of a draft.
+Answers and quotes are `replyTo` and `quoteOf`; where it stands, who gets to see it and what it costs are `traits`. A flyer
+is `{ "surface": "station", "copies": 3000, "cost": 200000 }`. For who gets to see it, use the same name for the post and
+the account: the data tells whether people whose `city` is the post's `city` come more. For a number, that there is one is
+a variable as well (`post cost: any`). A variable that was the same for every post has nothing to say and is left out.
 
-낱말은 드물어도 버리지 않는다. 종류가 128개를 넘으면 드문 것들이 칸을 나누어 쓴다. 중요하지
-않은 변수는 볼수록 무게가 0에 가까워진다. 데이터에 없는 변수를 직접 계산해 넣고
-싶으면 `estimate(facts, { more })`에 준다.
+A word is not thrown away for being rare. Beyond 128 kinds, the rare ones share places. The weight of a variable that does
+not matter nears zero as more is seen. For a variable that is not in the data, work it out yourself and give it to
+`estimate(facts, { more })`.
 
-### 어떤 식을 쓰나
+### Which formula is used
 
-**맞는 식을 미리 정하지 않고, 하나로 고르지도 않는다**(`formulas.ts`). 식마다 앞의 데이터로 배우고,
-보지 않은 가장 최근의 일을 묻는다. 자주 맞힌 만큼 발언권을 갖고, 답은 그 발언권대로 섞은 것이다.
-처음에는 비슷비슷하게 말하다가, 볼수록 더 맞는 식의 목소리가 커진다. 누가 오나, 와서 무엇을
-하나, 숫자가 얼마나 되나를 **모두 같은 식들**에게 따로따로 묻는다.
+**No formula is fixed beforehand, and none is picked alone** (`formulas.ts`). Each learns from the earlier data and is asked
+about the latest, which it has not seen. It gets as much say as it was right, and the answer is their mix. At first they
+have about equal say; the more is seen, the louder those that are right. Who comes, what they do and how large the numbers
+get are each asked of **all the same formulas**.
 
-| 식 | 세상을 보는 법 |
+| Formula | How it sees the world |
 |---|---|
-| `sum` | 변수마다 무게가 있고 모두 더해진다 |
-| `pairs` | 둘이 함께일 때 더하거나 덜하다. 모든 쌍을 보고 증거가 많은 것부터 쓴다 |
-| `trees` | 물음을 이어 가며 나눈다. 어떤 모양이든 되고, 몇 번 물을지도 데이터가 정한다 |
+| `sum` | Each variable has a weight, and all are added up |
+| `pairs` | Two together do more, or less. Looks at every pair and uses those with most evidence first |
+| `trees` | Splits by one question after another. Takes any shape, and data decides how many questions |
 
-새 식은 `fit`(배우기)과 `read`(읽기) 둘만 쓰면 되고, `estimate(facts, { formulas })`로 준다.
-식마다 얼마나 빗나갔고 발언권이 얼마인지는 `learned`의 `says`에 있다.
+A new formula needs only `fit` (learn) and `read`, and is given as `estimate(facts, { formulas })`. How far off each was and
+how much say it has is in `says` of `learned`.
 
-### 누가 움직이나
+### Who moves
 
-사람마다 흔적을 읽어 이 글에 올 확률을 계산한다. 온다는 것은 무엇이든 한다는 뜻이다. 아래는 어떤 데이터에서든 읽는 흔적이고,
-위의 변수들이 여기에 더해진다.
+For each person their traces are read and the chance that they come to this post is worked out. Coming means doing anything
+at all. These traces are read from any data, and the variables above are added to them.
 
-| 흔적 | 뜻 |
+| Trace | Meaning |
 |---|---|
-| `often` | 평소 얼마나 오나 |
-| `tie` | 이 글쓴이의 글에 얼마나 와 왔나 |
-| `answered` | 이 글쓴이가 그 사람의 글에 온 적이 있나 |
-| `liking` | 글이 그 사람이 와 온 글과 얼마나 가까운가 |
-| `hour`, `weekday` | 그 시각, 그 요일에 있는 사람인가 |
-| `lately` | 요즘 활동하나 |
-| `there` | 답글이나 인용이라면, 원래 글에 이미 와 있나 |
-| `drawn` | 이 글쓴이의 글에 사람들이 평소 얼마나 오나 |
+| `often` | How often they usually come |
+| `tie` | How often they came to this author's posts |
+| `answered` | Whether this author ever came to theirs |
+| `liking` | How close the post is to those they came to |
+| `hour`, `weekday` | Whether they are around at that hour, on that day |
+| `lately` | Whether they are active these days |
+| `there` | For an answer or a quote, whether they are at the original already |
+| `drawn` | How many people usually come to this author's posts |
 
-여기에 위의 변수가 모두 더해진다. 흔적을 읽는 법도 배운다(`shape`).
+How to read the traces is learned as well (`shape`).
 
-| | 뜻 |
+| | Meaning |
 |---|---|
-| `pace`, `tie`, `taste`, `rhythm`, `looks`, `drawn`, `kind` | 몇 번을 봐야 보통 사람이 아니라 그 사람으로 볼까 |
-| `habit`, `liking` | 며칠이 지나면 지난 일의 무게가 절반이 되나. 습관과 취향은 따로 늙는다 |
-| `reach` | 자주 찾는 상대일수록 얼마나 더 끌려가나 |
+| `pace`, `tie`, `taste`, `rhythm`, `looks`, `drawn`, `kind` | How many times must they be seen to count as themselves and not as anyone |
+| `habit`, `liking` | After how many days the past weighs half. Habits and tastes age separately |
+| `reach` | How much more they are drawn to those they often go to |
 
-- 후보에 행동이 여럿이면 차례로 실행한다. 앞 행동으로 바뀐 사람들이 다음 행동을 만난다.
+- If a candidate has several actions they are run in order. The next one meets the people the last one changed.
 
-### 와서 무엇을 하나
+### What they do when they come
 
-오는 것과 좋아하는 것은 다르다. 온 사람이 좋아요를 누를지, 답할지, 퍼뜨릴지, 화를 낼지, 살지를
-**종류마다 따로** 배운다(`doing.ts`). 종류의 이름은 데이터가 부르는 대로다. 그 사람이 평소 하는 일,
-이 글쓴이의 글과 이런 문구에 사람들이 하는 일, 그리고 그 사람과 글에 대해 아는 모든 것에서
-배운다. 구매처럼 글을 거쳐 온 일도 그 글에 한 일이다.
+Coming and liking are not the same. Whether someone who comes will like it, answer, pass it on, get angry or buy is learned
+**for each kind apart** (`doing.ts`). Kinds go by the names in the data. It is learned from what that person usually does,
+what people do at this author's posts and at words like these, and from everything known of the person and the post.
+What was done by way of a post, such as a purchase, counts as done at that post.
 
-어떤 계정의 글에서 한 번도 본 적 없는 종류는, 안 한 것이 아니라 보이지 않는 것일 수 있으므로
-그 계정에서는 배우지 않는다.
+If a kind was never seen at an account's posts, it may be that it cannot be seen there rather than that nobody did it, so
+nothing is learned about it from that account.
 
-- `does`: 종류마다 몇 명이 할까, 사람마다 할 확률은 얼마인가
+- `does`: how many will do each kind of thing, and how likely each person is to
 
-### 누가 누구를 데려오나
+### Who brings whom
 
-사람은 혼자 오기도 하고, 아는 사람이 먼저 와 있어서 따라오기도 한다. 누가 먼저 왔는지 본
-글들에서 둘을 갈라, 데려오는 힘(`brings`)을 배운다. **무엇을 했느냐에 따라 힘이 다르다.** 퍼뜨린
-사람과 좋아요를 누른 사람의 힘을 따로, 팔로우 같은 관계의 힘도 따로 배운다. 한 사람이 움직이면
-그 사람을 따르는 사람들, 다시 그들을 따르는 사람들까지 여러 번 실행해 센다.
+People come by themselves, or because someone they know was there first. The two are told apart by posts where it was seen
+who came first, and the power to bring others (`brings`) is learned. **It differs by what was done**: those who passed it on
+and those who liked it are learned apart, and so are ties such as following. When one person moves, it is played out many
+times: those who follow them, those who follow those, and so on.
 
-- `passed`: 올 사람 중 따라오는 사람 수
-- `carriers`: 이 사람이 오면 몇 명이 더 오나
+- `passed`: how many of those who come do so along with others
+- `carriers`: how many more come if this person does
 
-서로 가까운 사람들은 취향도 비슷하므로, 관찰만으로 따라온 것과 닮은 것을 완전히 가를 수는
-없다. 일어나는 경향이지 원인의 증명이 아니다.
+People who are close also have like tastes, so watching alone cannot fully tell following from being alike. It is a tendency,
+not proof of a cause.
 
-### 숫자가 얼마나 되나
+### How large the numbers get
 
-숫자는 사람들이 만든다. 대부분은 이름을 모르는 사람이고, 이름을 아는 사람이 그들을 대신한다.
-아는 사람과 닮은 모르는 사람은 그 사람처럼 움직인다고 본다.
+Numbers are made by people. Most are not known by name, and those who are stand for them: an unknown person who is like a
+known one is taken to move like them.
 
 ```
-log(1 + 값) = 계정 + 온 사람들 + 상황 + 문구 + 나이 + 글 + 잡음
+log(1 + value) = account + who came + circumstances + words + age + post + noise
 ```
 
-- **온 사람들**은 아는 사람이 평소보다 얼마나 더 오는가, 그리고 **어떤 사람이** 오는가다. 어떤
-  사람 뒤에는 닮은 사람이 많고 어떤 사람 뒤에는 적다. 얼마나 많은지는 사람이 다른 점마다
-  데이터에서 배운다.
-- **계정**의 몫은 그 계정에서 아는 사람 한 명당 모르는 사람이 몇 명인가다.
-- `stands`: 숫자를 사람에게 나눈 것. 이 숫자 중 얼마가 이 사람과 그 뒤의 닮은 사람들에게서
-  오는가다. 모두 더하면 그 숫자가 된다.
-- **상황**은 글에 대한 변수 모두다. 누가 오나를 물을 때와 같은 목록이다.
-- **가입이나 구매도 숫자의 하나**로 예측한다. 그 글을 거쳐 온 것이 관측된 회사의 글에서
-  배운다.
-- **회사가 처음 하는 일도 남들이 한 일에서 안다.** 크라우드펀딩처럼 저마다 한 번씩만 올리는
-  곳에서도 모두의 글에서 배운다. 계정의 몫과 글의 몫은 두 번 이상 올린 계정이 있을 때
-  갈라지고, 없으면 둘을 하나로 본다.
-- 항마다 얼마나 퍼질 수 있는지는 하나로 정해지지 않는다. 그럴듯한 설명들을 돌아다니며
-  (메트로폴리스) 그럴듯한 만큼 머물고, 들고 온 설명 모두가 함께 답한다.
-- 이 합이 놓치는 것은 다른 식들에게 묻는다. 그 말도 증거가 있는 만큼만 듣는다.
-- 모아 온 글과 넣은 초안을 **같은 함수**로 숫자로 바꾼다. 단어가 아니라 글자 묶음을 써서
-  언어를 가리지 않는다.
+- **Age**: numbers grow fast at first and slowly later. Where they bend differs from number to number. It is learned from
+  the same post read several times, and bends only as far as there is evidence that it does (`bendsOf`). For an age nobody
+  ever read at, the range is wide.
+- **Who came** is how many more of the known come than usual, and **which** of them. Behind some people there are many like
+  them, behind others few. How many is learned from data for every way in which people differ.
+- **Account** is how many unknown people there are for each known one there.
+- `stands`: the number shared out among people. How much of it comes from this person and the unknown ones like them. Added
+  up, it is the number.
+- **Circumstances** are all the variables about the post, the same list as when asking who comes.
+- **Sign-ups and purchases are foretold as numbers too**, learned from those of the company's posts by way of which they were
+  seen to come.
+- **What the company does for the first time is known from others who did it.** Even where everyone posts only once, as in
+  crowdfunding, it learns from everybody's posts. What is the account's and what is the post's can be told apart once some
+  accounts posted twice or more; if none did, the two are taken as one.
+- How far each term can spread is not settled on one value. It walks through the likely explanations (Metropolis), stays
+  with each as long as it is likely, and all those it brings back answer together.
+- What this sum misses is asked of the other formulas, and they are heard only as far as there is evidence.
+- Collected posts and drafts are turned into numbers by **the same function**. It uses groups of letters, not words, so any
+  language will do.
 
-### 어느 쪽이 나은가
+### Which one is better
 
-후보들의 기대를 함께 뽑아 견준다. 한 후보가 최고일 확률이 80%를 넘을 때만 최고라고 하고,
-아니면 "차이 없음"이다.
+What the candidates can expect is drawn together and compared. One is called the best only if its chance of being best is
+over 80%. Otherwise there is no clear winner.
 
-### 증명
+### Proof
 
-실제로 한 글마다 온 사람을 한 명씩 밝힌다. 합계가 맞아도 온 사람이 다르면 판단은 틀린
-것이다.
+For each post that was really made, everyone who came is named, one by one. Even if the total is right, a judgment was wrong
+if other people came.
 
-- 예상한 사람 중 누가 왔고 누가 안 왔나
-- 월드에 처음 나타난 사람인가, 회사와 처음 만난 사람인가
-- 그 뒤 제품으로 무엇을 했나. **그 글을 거쳐** 한 일과, 반응한 **뒤에** 한 일을 나눈다.
-  뒤에 했다고 그 글 때문이라고 하지 않는다
+- Who of those expected came, and who did not
+- Whether they are new to the world, and whether they met the company for the first time
+- What they did with the product after. What they did **by way of that post** and what they did **after** reacting are kept
+  apart. That it came after does not make the post its cause
 
-### 학습
+### Learning
 
-따로 배우는 단계가 없다. 결과도 원본으로 들어오고, 월드는 원본에서 다시 계산된다. 무엇을
-배웠는지는 월드 둘을 견줘 드러낸다. 하나는 그 결과를 아직 보지 않은 월드(`unseen`),
-하나는 본 월드다. 같은 초안을 양쪽에 실행한 차이가 그 결과가 가르친 전부다.
+There is no separate step for learning. A result comes in as raw data too, and the world is worked out from raw data again.
+What was learned is shown by holding two worlds against each other: one that has not seen the result (`unseen`) and one that
+has. What differs when the same drafts are run in both is all that the result taught.
 
-- 숫자의 예상이 얼마나 바뀌었나
-- 누가 전보다 더, 또는 덜 움직이나. 결과로 처음 알게 된 사람은 누구인가
-- 최고인 초안이 바뀌었나
+- How much the expected numbers changed
+- Who moves more than before, or less; who became known only through the result
+- Whether another draft is the best now
 
-한 번 크게 터졌다고 그대로 믿지 않는다. 얼마나 믿을지는 그 계정과 글들이 평소 얼마나
-들쭉날쭉했는지에서 나온다.
+One great hit is not simply believed. How far to believe it comes from how much that account and its posts usually vary.
 
-### 기회
+### Openings
 
-초안이 없어도 월드가 먼저 말한다.
+Even without a draft, the world speaks first.
 
-- **예상 밖의 일**(`newsSince`): 며칠 전의 월드에 그 뒤의 일을 물어, 예상에서 크게 벗어난 글과
-  사람만 남긴다. 많이 묻다 보면 우연히 튀는 것이 있으므로, 남긴 것 중 우연이 다섯에 하나를
-  넘지 않게 한다.
-- **기다리는 사람**(`waiting`): 회사에 답글이나 인용을 남겼는데 회사가 반응하지 않은 글이다.
-- **움직일 자리와 시간**(`openings`): 문구를 정하지 않은 글 하나를 앞으로의 매시간에, 또는
-  남의 글마다 답글로 실행해 본다.
+- **The unexpected** (`newsSince`): the world of some days ago is asked about what came after, and only posts and people far
+  from what it expected are kept. Ask often enough and something will stand out by chance, so of those kept no more than
+  one in five should be chance.
+- **Those who wait** (`waiting`): answers and quotes to the company that it never reacted to.
+- **Where and when to act** (`openings`): one post with its words left open is run at every hour ahead, or as an answer to
+  each post of others.
 
-### 모름
+### The map
 
-알 수 없으면 0이나 비슷한 값으로 채우지 않고 `unknown`에 이름을 남긴다. 무엇이 모름인지는
-데이터가 정한다. 누가 먼저 왔는지 본 적이 없으면 퍼짐을, 글을 거쳐 온 가입을 본 적이 없으면
-고객 전환을 모른다. 관찰 데이터라 원인을 증명하지는 못한다.
+People who move for the same posts, the same people and the same words are placed close together (`mapOf`). What everyone
+comes for counts for less, and what only a few come for counts for more. Each place carries the words people there come for
+more than others do. A place means only how close people are to each other.
 
-## 사람 정보
+### Not knowing
 
-- 형식에는 이름, 이메일, 전화번호, 금액이 들어갈 자리가 없다. 고객은 회사 안의 번호로만
-  적는다.
-- 같은 사람의 여러 계정은 본인이 밝힌 경우(`same_as`)에만 잇는다. 짐작으로 짝짓지 않는다.
-- 엔진은 넣은 파일을 읽기만 하고 아무것도 저장하거나 보내지 않는다. 누구에게 보일지,
-  언제 지울지는 엔진을 쓰는 쪽이 정한다.
+What cannot be known is not filled in with zero or something near; its name is left in `unknown`. What that is depends on the
+data. If it was never seen who came first, passing on is not known; if no sign-up was ever seen coming by way of a post,
+becoming a customer is not. This is data from watching, so it does not prove causes.
 
-## 바꿀 때마다 확인하는 규칙
+## Personal data
 
-1. 월드는 회사와 사람들로 이루어진다. 총합과 묶음은 계산한 보기다.
-2. 월드는 원본에서만 계산한다. 손으로 정한 가중치, 라벨, 승인이 없다.
-3. 사실과 추정을 섞지 않는다.
-4. 없는 사람을 지어내지 않는다. 이름 모르는 사람은 수로만 둔다.
-5. 예측은 월드만 읽는다.
-6. 원본이 들어오는 길은 하나다. 고객의 구매도 남의 답글과 같은 원본이다.
-7. 모름은 모름이다. 0으로도, 비슷한 값으로도 채우지 않는다.
-8. 엔진은 어느 회사인지, 무슨 업종인지, 어디에 저장되는지 모른다.
-9. 한 물음에만 있는 변수, 한 물음에만 있는 배우는 법을 만들지 않는다.
+- The format has no place for names, email addresses, phone numbers or amounts paid. Customers are written only by the
+  company's own number for them.
+- Accounts are taken as one person only if that person said so (`same_as`). They are never matched by guess.
+- The engine only reads the files it is given; it keeps and sends nothing. Who may see what and when it is deleted is up to
+  whoever uses the engine.
+
+## Rules checked with every change
+
+1. The world is made of the company and people. Totals and groups are views worked out from it.
+2. The world is worked out from raw data alone. There are no weights, labels or approvals set by hand.
+3. Facts and estimates are not mixed.
+4. No person is made up. Those not known by name are only a number.
+5. A forecast reads only the world.
+6. Raw data comes in by one way. A customer's purchase is raw data just as a stranger's answer is.
+7. Not known is not known. It is not filled in with zero, nor with something near.
+8. The engine does not know which company it is, what trade it is in, or where anything is kept.
+9. No variable, and no way of learning, exists for one question alone.
+10. Each fact is told in one place. Whoever needs it asks there, and does not work it out again.

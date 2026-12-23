@@ -1,18 +1,18 @@
-# 원본 형식
+# Raw format
 
-Dodona에 들어오는 모든 원본은 이 형식의 JSON 파일 하나다. 수집기가 모은 시장
-데이터도, 회사가 내는 고객 데이터도 같은 형식, 같은 길로 들어온다.
+Everything that goes into Dodona is a JSON file of this one shape. What a collector saw of the
+market and what a company knows of its own customers come in the same format, by the same way.
 
 ```json
 {
   "source": "x_search",
-  "method": "키워드 검색, 매시간",
+  "method": "keyword search, hourly",
   "posts": [
     {
       "key": "p1", "ref": "1871", "author": { "channel": "x", "handle": "acme" },
       "observed_at": "2026-12-20T10:00:00Z",
       "content": {
-        "posted_at": "2026-12-20T09:00:00Z", "text": "새 메뉴가 나왔습니다", "format": "text",
+        "posted_at": "2026-12-20T09:00:00Z", "text": "Our new menu is out", "format": "text",
         "reply_to": null, "quote_of": null
       }
     },
@@ -20,7 +20,7 @@ Dodona에 들어오는 모든 원본은 이 형식의 JSON 파일 하나다. 수
       "key": "p2", "ref": "1902", "author": { "channel": "x", "handle": "mina" },
       "observed_at": "2026-12-20T10:00:00Z",
       "content": {
-        "posted_at": "2026-12-20T09:20:00Z", "text": "언제부터 먹을 수 있어요?", "format": "text",
+        "posted_at": "2026-12-20T09:20:00Z", "text": "When can I try it?", "format": "text",
         "reply_to": "p1", "quote_of": null
       }
     },
@@ -60,82 +60,84 @@ Dodona에 들어오는 모든 원본은 이 형식의 JSON 파일 하나다. 수
 }
 ```
 
-## 규칙
+## Rules
 
-- **본 것만 적는다.** 추측한 값, 요약, 라벨을 넣지 않는다. 화면에 `1.2만`처럼
-  줄여 보이는 숫자는 정확한 값이 아니므로 넣지 않는다.
-- **항목은 빠짐없이 적는다.** 없거나 못 본 것은 `null`이다. `traits`만 생략할 수 있다.
-- **0은 0을 본 것이다.** 숫자를 못 봤으면 그 줄을 넣지 않는다. 글의 숫자에 음수는 없다.
-- **본 것은 무엇이든 적을 수 있다.** 정해진 항목에 없는 것도 아래 "무엇이든"의 자리에 적는다.
-- `observed_at`은 수집기가 실제로 본 시각이다.
-- 시각은 시간대가 있는 ISO 8601이다.
-- 핸들은 채널이 같은 계정으로 보는 한 가지 표기로 쓴다. Dodona는 적힌 그대로
-  비교한다.
-- 한 파일에 같은 글, 같은 행동, 같은 순간의 같은 숫자를 두 번 적지 않는다.
+- **Write only what was seen.** No guesses, no summaries, no labels. A number shown rounded, such
+  as `1.2K`, is not the exact value, so leave it out.
+- **Write every field.** What is not there or could not be seen is `null`. Only `traits` may be left out.
+- **Zero means zero was seen.** If a number was not seen, leave the row out. Numbers of a post are never
+  negative.
+- **Anything that was seen can be written.** What has no field of its own goes where
+  [Anything at all](#anything-at-all) says.
+- `observed_at` is when the collector really looked.
+- Times are ISO 8601 with a time zone.
+- Write a handle in the one way the channel treats as the same account. Dodona compares it as written.
+- Do not write the same post, the same act, or the same number at the same moment twice in one file.
 
-## 글
+## Posts
 
-글은 **글쓴이와 글 번호**로만 구분한다. 비슷한 시각이나 내용으로 같은 글이라고
-짐작하지 않는다.
+A post is told apart **by its author and its number** alone. Nothing is taken for the same post because the
+time or the words are alike.
 
-| 항목 | 뜻 |
+| Field | Meaning |
 |---|---|
-| `key` | 이 파일 안에서 글을 가리키는 이름. 파일 밖에서는 뜻이 없다 |
-| `ref` | 채널의 글 번호. 오프라인 행동이면 회사가 붙인 번호 |
-| `content` | 글을 직접 읽었으면 그 내용. 번호만 알면 `null` |
-| `text` | 본문 원문 그대로. 글자가 없는 이미지 글은 `""` |
-| `format` | text, image, video 등 본 그대로 |
-| `traits` | 글에 대해 더 아는 것. 아래 "무엇이든" |
-| `reply_to`, `quote_of` | 원래 글의 `key`. 원래 글도 이 파일에 있어야 한다 |
+| `key` | The name of the post within this file. It means nothing outside of it |
+| `ref` | The post's number on the channel. For something done offline, a number the company gives it |
+| `content` | What it says, if it was read. `null` if only its number is known |
+| `text` | The words exactly as they stand. `""` for a picture without any |
+| `format` | text, image, video and so on, as seen |
+| `traits` | Whatever else is known of the post. See [Anything at all](#anything-at-all) |
+| `reply_to`, `quote_of` | The `key` of the original post, which must be in this file too |
 
-- 답글과 인용도 글이다. `interactions`에 적지 않는다.
-- 원래 글을 읽지 못했으면 `content`를 `null`로 적는다. 나중에 읽으면 그때 채워지고,
-  그 전 시점의 월드에는 내용이 나타나지 않는다.
-- 이미 넣은 글을 다시 보면 같은 번호로 다시 적고 새 숫자를 붙인다. 내용은 처음
-  읽은 것이 남는다.
+- Answers and quotes are posts. Do not write them under `interactions`.
+- If the original could not be read, write its `content` as `null`. Once it is read it is filled in, and worlds
+  of an earlier time still do not know it.
+- When a post is seen again, write it again under the same number with its new numbers. Its content stays as it
+  was first read.
 
-## 행동과 숫자
+## Acts and numbers
 
-| 항목 | 뜻 |
+| Field | Meaning |
 |---|---|
-| `kind` | 무엇을 했나. like, repost, angry, follow, mention 등 채널이 부르는 이름. 제품에 한 일의 이름은 회사가 정한다. 종류마다 따로 배우므로 다른 일은 다른 이름으로, 같은 일은 늘 같은 이름으로 적는다 |
-| `same_as` | `kind`의 하나. 본인이 다른 계정도 자기라고 밝혔다. 짐작으로 적지 않는다 |
-| `target` | 글, 계정, 제품 중 하나. 팔로우와 언급은 계정에 한 일이고, 관계로 읽는다. 제품은 회사가 부르는 이름 |
-| `via` | 이 일이 일어난 글, 또는 거쳐 온 글 |
-| `at` | 그 일이 있었던 시각 |
-| `metric` | views, likes 등 채널이 부르는 이름 |
+| `kind` | What was done: like, repost, angry, follow, mention, by the channel's own name for it. The company names what is done with its products. Each kind is learned apart, so call different things by different names and the same thing always by the same one |
+| `same_as` | One of the kinds: someone said that another account is theirs too. Never write it as a guess |
+| `target` | A post, an account or a product. Following and mentioning are done to an account and are read as ties. A product goes by the company's name for it |
+| `via` | The post where it happened, or by way of which they came |
+| `at` | When it was done |
+| `metric` | views, likes and so on, by the channel's name. Read the same post again at several ages, and it is learned how long a number grows and when it stops |
 
-- 같은 사람이 같은 대상에 같은 시각에 한 같은 일은 하나다.
-- 고객은 회사 서비스를 채널로, 회사 안의 번호를 핸들로 적는다. 이름, 이메일,
-  금액이 들어갈 자리는 없다.
+- The same thing done by the same person to the same target at the same time is one thing.
+- A customer is written with the company's service as the channel and the company's own number for them as the
+  handle. There is no place for a name, an email address or an amount paid.
 
-## 무엇이든
+## Anything at all
 
-이름은 마음대로 정한다. 값은 숫자나 낱말이다. 적힌 것은 하나하나 변수가 되고, 중요한지는
-데이터가 정한다([설계](design.md#무엇이-변수가-되나)).
+Names are yours to choose. A value is a number or a word. Each becomes a variable, and the data decides whether
+it matters ([design](design.md#what-becomes-a-variable)).
 
-| 무엇에 대해 | 자리 | 예 |
+| About | Where | For example |
 |---|---|---|
-| 글 | `content.traits` | `{ "topic": "launch", "price": 4500, "seconds": 32 }` |
-| 계정 | `observations`, `target`이 계정 | `followers` 830, `country` "kr", `plan` "pro" |
-| 바깥 세상 | `observations`, `target`이 `{ "world": true }` | `weather` "rain", `btc_usd` 98200 |
+| A post | `content.traits` | `{ "topic": "launch", "price": 4500, "seconds": 32 }` |
+| An account | `observations` with an account as `target` | `followers` 830, `country` "kr", `plan` "pro" |
+| The world outside | `observations` with `{ "world": true }` as `target` | `weather` "rain", `btc_usd` 98200 |
 
-- 글의 `traits`에는 **사람들이 보기 전에 이미 정해져 있던 것만** 적는다. 조회처럼 나중에
-  생기는 것은 `observations`에 적는다.
-- 계정과 바깥 세상은 달라질 수 있으므로 볼 때마다 다시 적는다. **글마다 그 글이 올라오기 전에
-  본 값만 쓰인다.** 글이 뜬 뒤에 늘어난 팔로워를 글이 뜬 까닭으로 배우지 않기 위해서다. 그래서
-  한 번도 본 적 없는 계정은 되도록 일찍, 그 뒤로는 자주 본다.
-- 글의 `traits`와 계정에 같은 이름을 쓰면, 둘이 같은지도 변수가 된다. 글의 `country`와
-  계정의 `country`가 그렇다.
-- 글이 놓인 자리는 `surface`, 든 돈은 `cost`로 적는다. 돈을 들이지 않은 글에는 `cost`를 적지
-  않는다. 초안에서도 같은 이름으로 묻는다.
-- 같은 뜻에는 늘 같은 이름과 같은 단위를 쓴다.
+- In a post's `traits` write **only what was settled before anyone saw it**. What comes later, such as views, goes
+  into `observations`.
+- Accounts and the world outside change, so write them again each time they are seen. **For each post only values
+  seen before it went up are used**, so that followers won by a post are not taken for the reason it did well. Look
+  at an account you have never seen as early as you can, and often after that.
+- If a post's `traits` and an account share a name, whether the two are the same becomes a variable too: the
+  `country` of a post and the `country` of an account, for one.
+- Where a post stood goes under `surface`, and what was paid for it under `cost`. Leave `cost` out if nothing was
+  paid. Drafts are asked about with the same names.
+- Use the same name and the same unit for the same thing, always. Write numbers as numbers: `49` and `"49"` are not
+  the same.
 
-## 넣기
+## Putting it in
 
-파일은 몇 개든, 어떤 순서로든 넣을 수 있고 결과가 같다. 같은 파일을 두 번 넣어도 한 번
-넣은 것과 같다. 형식에 맞지 않으면 어디가 틀렸는지 말하고 멈춘다.
+Any number of files, in any order, gives the same result. The same file twice is the same as once. If a file does
+not fit the format, it stops and says where.
 
 ```bash
-node dist/cli.js score 첫째날.batch.json 둘째날.batch.json
+node dist/cli.js score x/acme day-one.batch.json day-two.batch.json
 ```

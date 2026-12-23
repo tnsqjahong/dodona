@@ -1,4 +1,5 @@
-// A made-up market whose truth is known, seen the way a collector sees one.
+// A made-up market to try things on, seen the way a collector sees one. It says
+// nothing about real people, and nothing about how right the engine is.
 import type { Batch } from "./batch.ts";
 import type { Raw, RawObservation, RawPost, RawInteraction } from "./raw.ts";
 import { normal, random } from "./solve.ts";
@@ -7,31 +8,29 @@ const HOUR = 3_600_000;
 export const START = Date.UTC(2026, 0, 1);
 
 const WORDS = {
-  food: ["새 메뉴가 나왔습니다", "오늘 저녁 뭐 먹을까요", "국물이 정말 진해요", "디저트 신상 소개", "점심 특선 예약", "주방에서 직접 만든 소스"],
-  sport: ["주말 러닝 코스 추천", "새 운동화 신고 뛰어봤어요", "마라톤 기록 줄이는 법", "헬스장 루틴 공개", "트레일 대회 신청", "무릎 안 아프게 달리기"],
-  money: ["적금 금리 비교", "이번 달 지출 정리", "주식 처음 시작하기", "세금 환급 받는 법", "월급 관리 습관", "청약 점수 계산"],
+  food: ["Our new menu is out", "What shall we eat tonight", "The broth is really rich", "Say hello to fresh desserts", "Lunch specials, book a table", "Sauce cooked in our own kitchen"],
+  sport: ["Weekend running routes we love", "Tried on some running shoes", "Cutting minutes off a marathon", "A gym routine, step by step", "Trail race entries are open", "Running without sore knees"],
+  money: ["Savings rates compared", "Sorting out this month's spending", "A first go at buying stocks", "Claiming back your taxes", "Good habits for payday", "Working out a mortgage score"],
 };
-export type Topic = keyof typeof WORDS;
-export const TOPICS = Object.keys(WORDS) as Topic[];
+type Topic = keyof typeof WORDS;
+const TOPICS = Object.keys(WORDS) as Topic[];
 
-export function write(topic: Topic, next: () => number): string {
+function write(topic: Topic, next: () => number): string {
   const pick = () => WORDS[topic][Math.floor(next() * WORDS[topic].length)]!;
   return `${pick()}. ${pick()}`;
 }
 
 export type Market = {
   raw: Raw;
-  /** Person -> the topic they care about. */
-  cares: Map<string, Topic>;
   end: number;
 };
 
 /**
  * `answers`: posts that answer another; whoever is at the answered post is likelier to be seen at them.
  * `passing`: makers now and then share each other's posts, and their own followers come along.
- * `changing`: every ten days everyone cares about something else.
+ * `known`: each maker is known for one topic and mostly speaks of that.
  */
-export function market({ posts = 1200, people = 300, authors = 12, answers = 0, passing = false, changing = false, wordsMatter = true, seed = 7 } = {}): Market {
+export function market({ posts = 1200, people = 300, authors = 12, answers = 0, passing = false, known = false, seed = 7 } = {}): Market {
   const next = random(seed);
   const pick = <T>(list: T[]) => list[Math.floor(next() * list.length)]!;
   const raw: Raw = { accounts: [], posts: [], interactions: [], observations: [] };
@@ -49,15 +48,11 @@ export function market({ posts = 1200, people = 300, authors = 12, answers = 0, 
     return { id, size: 5 + normal(next) * 1.2 };
   });
   // How much each topic moves a post's views, the same for every author.
-  const pull: Record<Topic, number> = wordsMatter ? { food: 0.7, sport: 0, money: -0.7 } : { food: 0, sport: 0, money: 0 };
+  const pull: Record<Topic, number> = { food: 0.7, sport: 0, money: -0.7 };
 
-  const caresAt = (id: string, at: number) => {
-    const turn = changing ? Math.floor((at - START) / (240 * HOUR)) : 0;
-    return TOPICS[(TOPICS.indexOf(cares.get(id)!) + turn) % TOPICS.length];
-  };
   for (let i = 0; i < posts; i++) {
     const maker = Math.floor(next() * authors);
-    const topic = pick(TOPICS);
+    const topic = known && next() < 0.8 ? TOPICS[maker % TOPICS.length]! : pick(TOPICS);
     const postedAt = START + Math.floor(i * 1.2 * HOUR + next() * HOUR);
     const id = `post-${i}`;
     const seenAt = postedAt + (1 + next() * 5) * HOUR;
@@ -78,7 +73,7 @@ export function market({ posts = 1200, people = 300, authors = 12, answers = 0, 
     for (const person of crowd) {
       const away = Math.min(Math.abs(hour - person.hour), 24 - Math.abs(hour - person.hour));
       const lean = -5.2 + person.eager + (person.friends.has(maker) ? 2 : 0)
-        + (wordsMatter && caresAt(person.id, postedAt) === topic ? 1.8 : 0) + (away <= 3 ? 1 : 0);
+        + (cares.get(person.id) === topic ? 1.8 : 0) + (away <= 3 ? 1 : 0);
       if (next() < 1 / (1 + Math.exp(-lean))) {
         const at = postedAt + next() * 3 * HOUR;
         const like: RawInteraction = {
@@ -135,7 +130,7 @@ export function market({ posts = 1200, people = 300, authors = 12, answers = 0, 
       }
     }
   }
-  return { raw, cares, end: START + (posts * 1.2 + 24 * 5) * HOUR };
+  return { raw, end: START + (posts * 1.2 + 24 * 5) * HOUR };
 }
 
 /** The same market as a collector would hand it in, moved `later` by some milliseconds. */

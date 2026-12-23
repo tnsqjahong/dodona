@@ -1,42 +1,41 @@
 # Dodona
 
-**사람 한 명 한 명으로 이루어진 세계를 데이터로 세우고, 행동하기 전에 그 안에서 먼저
-실행해 본다.**
+**Build a world of individual people from data, and try what you are about to do in it first.**
 
-도도나는 그리스의 오래된 신탁소다. 사람들은 무언가를 하기 전에 이곳을 찾아와 이렇게
-하면 나을지 물었고, 답은 참나무의 수많은 잎이 흔들리는 소리에서 읽었다고 한다.
+Dodona was an ancient Greek oracle. People came there before they did something, to ask whether they would be better
+off for it, and the answer was read, it is said, from the rustling of an oak's countless leaves.
 
-Dodona도 그렇게 한다. 수집한 원본에서 사람들을 한 명씩 세우고, 하려는 일을 넣으면
-누가 왜 움직이는지 보여준다. 판단은 사람이 한다.
+Dodona does the same. It builds people one by one from what was collected, and when you put in what you mean to do, it
+shows who would move and why. Judging is up to people.
 
-## 하는 일
+## What it does
 
-1. **월드를 세운다.** 글, 답글, 반응, 관계, 숫자에서 사람마다 누구와 가깝고, 무엇에 움직이고,
-   언제 있고, 와서 무엇을 하는지를 계산한다.
-2. **먼저 실행해 본다.** 초안을 넣으면 누가 왜 와서 무엇을 할지(좋아할지, 화낼지, 살지), 숫자가
-   얼마나 되고 누구에게서 나오는지, 어느 쪽이 나은지 나온다. 가릴 수 없으면 최고를 고르지
-   않고, 알 수 없으면 모른다고 한다.
-3. **증명한다.** 실제로 한 뒤에는 누가 왔고, 처음 온 사람은 누구고, 그 뒤 무엇을 했는지
-   사람 단위로 밝힌다.
-4. **배운다.** 데이터가 쌓일 때마다 모든 값을 다시 정한다. 희미한 것도 버리지 않고 희미하게 믿다가,
-   반복되면 더 믿는다. 식마다 맞힌 만큼 발언권을 갖는다. 결과를 보기 전의 월드와 본 뒤의 월드에 같은 초안을 다시 실행해, 그 결과가
-   무엇을 바꿨는지 보여준다.
-5. **채점한다.** 숨긴 글을 맞혀 보고, 단순한 추측보다 나은지, 자료가 쌓이며 나아지는지
-   잰다.
+1. **It builds a world.** From posts, answers, reactions, ties and numbers it works out, for each person, whom they are
+   close to, what moves them, when they are around, and what they do when they come.
+2. **It tries things first.** Put in drafts, and it says who would come and why, what they would do (like it, get angry,
+   buy), how large the numbers get and from whom, and which draft is better. If it cannot tell them apart it names no
+   winner, and what it cannot know it says it does not know.
+3. **It proves.** Once something was really done, it shows person by person who came, who came for the first time, and
+   what they did after.
+4. **It learns.** Every value is set anew as data comes in. Something faint is not thrown away but faintly believed, and
+   believed more as it repeats. Each formula has as much say as it has been right. The same drafts are run again on the
+   world before and after a result, to show what that result changed.
+5. **It scores itself.** It foretells posts it has not seen, and measures whether that beats a simple guess and gets
+   better as data grows.
 
-파일을 읽어 계산하는 엔진이다. 계정, 키, DB, 인터넷이 필요 없고 아무것도 저장하지 않는다.
-실행해 볼 수 있는 행동은 글, 답글, 인용, 그리고 광고나 전단지처럼 이름과 값으로 적을 수 있는
-것이다. 남들이 한 같은 일이 데이터에 있어야 안다. 글을 써주지는 않는다.
+It is an engine that reads files and computes. It needs no account, no key, no database and no internet, and keeps
+nothing. What can be tried is a post, an answer, a quote, or anything that can be written as names and values, such as an
+ad or a flyer. It only knows if others doing the same are in the data. It does not write posts for you.
 
-## 돌려 보기
+## Try it
 
-Node 22.18 이상과 pnpm이 필요하다.
+You need Node 22.18 or later and pnpm.
 
 ```bash
-pnpm install
+git clone https://github.com/tnsqjahong/dodona && cd dodona && pnpm install
 ```
 
-가상 시장을 하나 만들고, 초안 둘을 그 안에서 실행해 본다.
+Make a made-up market to try the commands on, and run two drafts in it.
 
 ```bash
 node dist/cli.js market > market.batch.json
@@ -48,90 +47,74 @@ node dist/cli.js compare examples/drafts.json market.batch.json
 
 ```jsonc
 {
-  "best": "메뉴 소식",
+  "best": "New menu",
   "drafts": [
     {
-      "name": "메뉴 소식",
-      "numbers": [{ "channel": "x", "metric": "views", "low": 731, "middle": 1230, "high": 2060 }, ...],
-      "expected": 21.3,
-      "does": { "like": 21.3 },
-      "people": [{ "channel": "x", "handle": "person-298", "chance": 0.7, "why": "often", "does": { "like": 0.7 } }, ...],
-      "unknown": ["passing on", "becoming a customer"]
+      "name": "New menu",
+      "numbers": [{ "channel": "x", "metric": "views", "low": 709, "middle": 1190, "high": 2010 }, ...],
+      "expected": 23.2,
+      "does": { "like": 23.2 },
+      "people": [{ "channel": "x", "handle": "person-298", "chance": 0.684, "why": "often", "does": { "like": 0.684 } }, ...],
+      "unknown": ["becoming a customer", "passing on"]
     },
-    {
-      "name": "러닝 모임",
-      "numbers": [{ "channel": "x", "metric": "views", "low": 332, "middle": 564, "high": 951 }, ...],
-      "expected": 12.6,
-      ...
-    }
+    ...
   ]
 }
 ```
 
-`expected`는 이름을 아는 사람 중 올 사람 수, `does`는 그들이 할 일(이 시장에는 좋아요뿐이다),
-`low`에서 `high`는 80% 범위다. 자기
-데이터는 [원본 형식](docs/raw-format.md)에 맞춘 파일로 넣는다.
+`expected` is how many of the people known by name would come, `does` is what they would do (in this market there are only
+likes), and `low` to `high` is the 80% range. Your own data goes in as files in the [raw format](docs/raw-format.md).
 
-| 명령 | 하는 일 |
+| Command | What it does |
 |---|---|
-| `compare <초안> <데이터...>` | 초안마다 누가 움직이고 숫자가 얼마나 되나 |
-| `openings <채널/핸들> <시간> <데이터...>` | 지난 몇 시간의 예상 밖 일, 기다리는 사람, 움직일 자리와 시간 |
-| `proof <초안> <채널/핸들/글 번호> <데이터...>` | 그 글에 누가 왔고, 답이 어떻게 바뀌었나 |
-| `score <데이터...>` | 이 데이터에서 얼마나 맞나 |
-| `watch <채널/핸들> <데이터...>` | 이 계정과 가까운 순서로 다음에 볼 사람 |
-| `market` | 가상 시장 만들기 |
+| `compare <drafts> <data...>` | For each draft, who moves and how large the numbers get |
+| `openings <channel/handle> <hours> <data...>` | What was unexpected in the last hours, who is waiting, where and when to act |
+| `proof <drafts> <channel/handle/number> <data...>` | Who came to that post, and how it changed the answer |
+| `score <channel/handle> <data...>` | How right it is on this data |
+| `watch <channel/handle> <data...>` | Whom to look at next, nearest to this account first |
+| `market` | Make a made-up market |
 
-코드에서 쓸 때는 이렇게 한다.
+## Use it in your own service
 
-```ts
-import { build, compare, estimate, gather, knowable, parseBatch } from "dodona";
-
-const raw = gather(files.map(parseBatch), [{ channel: "x", handle: "acme" }]);
-const world = estimate(build(knowable(raw, Date.now())));
-const { changes, best } = compare(world, candidates, 24, { channel: "x", metric: "views" });
+```bash
+npm install github:tnsqjahong/dodona
 ```
 
-## 무엇이든 넣는다
+[Build your own service](docs/service.md) has code that runs from start to finish, a table for bringing over data such as
+a newsletter's or a shop's, how to read the answers, and how to keep things and learn again. A small server that takes
+data, answers questions about drafts and scores itself is in [`examples/service.ts`](examples/service.ts).
 
-날씨, 가격, 나라, 글의 주제처럼 정해진 항목에 없는 것도 [원본 형식](docs/raw-format.md#무엇이든)에
-이름과 값으로 적으면 된다. 적힌 것은 모두 변수가 되고, 중요한지는 데이터가 정한다.
-변수나 식을 직접 더 줄 수도 있다.
+To hand it to an AI, say:
+
+> Read docs/service.md and docs/raw-format.md at github.com/tnsqjahong/dodona, and starting from `examples/service.ts`,
+> build a service that runs on my data. My data is …
+
+## Put anything in
+
+The weather, a price, a country, the topic of a post: whatever has no field of its own can be written as a name and a value
+in the [raw format](docs/raw-format.md#anything-at-all). Everything written becomes a variable, and the data decides whether
+it matters. You can also add variables and formulas of your own.
 
 ```ts
 estimate(facts, { formulas: [...FORMULAS, mine], more: (facts) => [myFeature] });
 ```
 
-## 얼마나 맞나
+## Before you believe it
 
-**실제 데이터로는 아직 재지 않았다.** 아래는 정답을 아는 가상 시장에서 숨긴 글을 맞힌
-결과로, 계산이 제대로 된다는 뜻이지 실제 시장에서 이만큼 맞는다는 뜻이 아니다.
+Run `score` on your own data first. It foretells posts it has not seen and holds that against simple guesses. Until it beats
+them, better not to decide by what it foretells.
 
-| 숨긴 글 860개 | Dodona | 단순 추측 |
-|---|---|---|
-| 반응할 사람 적중 | 26% | 14% |
-| 조회 오차 | 1.4배 | 1.8배 |
-| 같은 계정의 두 글 중 조회가 많은 쪽 | 79% | 50% |
+## Documents
 
-단순 추측은 차례로 평소 자주 반응하는 사람, 그 계정(처음 보는 계정이면 그 채널)의 평소
-숫자, 동전 던지기다.
+- [Build your own service](docs/service.md): bringing data over, asking, reading, running
+- [Design](docs/design.md): the philosophy, the calculation, and the rules checked with every change
+- [Raw format](docs/raw-format.md): the shape of what goes in
 
-자기 데이터에서 얼마나 맞는지는 `score`로 잰다. 단순 추측을
-이기기 전에는 예측을 근거로 결정하지 않는 것이 좋다.
+## Personal data
 
-쌓일수록 나아진다. 같은 시장에서 반응할 사람을 맞힌 비율이 자료가 두 배가 될 때마다 20%, 25%, 27%, 31%로
-올랐고, 단순 추측은 14% 안팎에 머물렀다. 어떻게 움직이는지를 손으로 정하지 않고, 자료가 들어올 때마다 모든
-값이 다시 정해지기 때문이다([설계](docs/design.md#계산)).
+There is no collected data in this repository, and no collector. If you collect, follow each channel's terms and the
+privacy laws that apply.
 
-## 문서
+## License
 
-- [설계](docs/design.md): 철학, 계산, 바꿀 때마다 확인하는 규칙
-- [원본 형식](docs/raw-format.md): 들어오는 데이터의 모양
-
-## 사람 정보
-
-이 저장소에는 수집한 데이터가 없고, 수집기도 없다. 직접 모을 때는 각 채널의 이용약관과
-개인정보 법을 지켜야 한다.
-
-## 라이선스
-
-[AGPL-3.0](LICENSE). 고쳐서 서비스로 운영하면 고친 코드도 공개해야 한다.
+[AGPL-3.0](LICENSE). If you run it as a service, you must offer the source to its users ([more](docs/service.md#license)).

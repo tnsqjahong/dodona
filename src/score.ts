@@ -68,7 +68,7 @@ export function testsOf(all: Facts, times = TIMES): Test[] {
 }
 
 export function score(raw: Raw, times = TIMES): Score {
-  const all = build(knowable(raw, Infinity));
+  const all = build(knowable(raw));
   return summedUp(testsOf(all, times).map((test) => mark(estimate(build(knowable(raw, test.cut))), all, test)));
 }
 
@@ -98,8 +98,8 @@ export function mark(world: World, all: Facts, { cut, posts: asking }: Test): St
   }
   // What is usual, as if read an hour after posting; how a number grows is the same for all of one kind.
   const levels = new Map<string, number>();
-  const level = (key: string, growth: number) => {
-    if (!levels.has(key)) levels.set(key, median(usual.get(key)!.map(({ y, age }) => y - growth * age)));
+  const level = (key: string, growth: (age: number) => number) => {
+    if (!levels.has(key)) levels.set(key, median(usual.get(key)!.map(({ y, age }) => y - growth(age))));
     return levels.get(key)!;
   };
   const asked = new Map<string, { metric: string; at: number; expected: number; actual: number }[]>();
@@ -134,13 +134,13 @@ export function mark(world: World, all: Facts, { cut, posts: asking }: Test): St
     for (const { metric, age, guess: held, actual, growth } of answer.numbers) {
       const [expected, beyond] = [under(held, 0.5), above(held, actual)];
       const mine = JSON.stringify([account, metric]);
-      const guess = growth * age + level(usual.has(mine) ? mine : JSON.stringify([post.channel, metric]), growth);
+      const guess = growth(age) + level(usual.has(mine) ? mine : JSON.stringify([post.channel, metric]), growth);
       numbers.push({
         channel: post.channel, metric, world: Math.abs(actual - expected), guess: Math.abs(actual - guess),
         inside: beyond >= (1 - SURE) / 2 && beyond <= (1 + SURE) / 2,
       });
       // Two posts are compared as if read at the same age.
-      const aged = growth * age;
+      const aged = growth(age);
       into(asked, `${account} ${metric}`, { metric, at: post.postedAt, expected: expected - aged, actual: actual - aged });
     }
   }

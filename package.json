@@ -13,11 +13,11 @@
     ".": "./dist/index.js",
     "./market": "./dist/market.js"
   },
-  "files": ["dist", "docs"],
+  "files": ["dist", "docs", "examples"],
   "scripts": {
     "prepare": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
-    "test": "node --test 'test/*.test.ts'"
+    "test": "npm run -s prepare && node --test 'test/*.test.ts'"
   },
   "dependencies": {
     "zod": "^4.6.7"

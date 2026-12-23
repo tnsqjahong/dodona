@@ -51,21 +51,28 @@ export type Raw = {
 };
 
 declare const known: unique symbol;
-/** Raw facts that had been observed by `at`. Only `knowable` makes one. */
+/** Raw facts, and when anyone last looked (`at`). Only `knowable` makes one. */
 export type RawAt = Raw & { at: number; [known]: true };
 
-export function knowable(raw: Raw, at: number): RawAt {
-  const seen = (row: { observedAt: number }) => row.observedAt <= at;
-  return {
-    at,
+/**
+ * What had been observed by a time, or all there is. This is the one place that
+ * says how far was looked: of the time since the last look nothing is known, so
+ * it is neither silence nor time that passed.
+ */
+export function knowable(raw: Raw, by = Infinity): RawAt {
+  let at = 0;
+  const seen = ({ observedAt }: { observedAt: number }) => { if (observedAt > by) return false; at = Math.max(at, observedAt); return true; };
+  const known = {
     accounts: raw.accounts,
-    posts: raw.posts.filter(seen).map((post) =>
-      post.readAt !== null && post.readAt <= at
-        ? post
-        : { ...post, readAt: null, postedAt: null, text: null, format: null, traits: undefined, replyTo: null, quoteOf: null }),
+    posts: raw.posts.filter(seen).map((post) => {
+      if (post.readAt === null || post.readAt > by) return { ...post, readAt: null, postedAt: null, text: null, format: null, traits: undefined, replyTo: null, quoteOf: null };
+      at = Math.max(at, post.readAt);
+      return post;
+    }),
     interactions: raw.interactions.filter(seen),
     observations: raw.observations.filter(seen),
     words: raw.words?.filter(seen),
     unwatched: raw.unwatched,
-  } as RawAt;
+  };
+  return { ...known, at } as RawAt;
 }

@@ -12,7 +12,7 @@ import type { RawPost } from "./raw.ts";
 import { crowdOf, fitPeople, followersAt, knowPeople, learnedOf, someAlone, someOn, standing, stirOf, whoReacts, type Likely, type People, type PeopleLore } from "./people.ts";
 import { differing, sketchesOf, sketchOf, type Context, type Sketch } from "./sketch.ts";
 import { cholesky, normal, random, SURE, under, type Guess } from "./solve.ts";
-import { crowdMatters, fitTotals, forecast, goesBy, knowTotals, onward, type Asked, type Seen, type Totals, type TotalsLore } from "./totals.ts";
+import { ageOf, crowdMatters, fitTotals, forecast, goesBy, knowTotals, onward, type Asked, type Seen, type Totals, type TotalsLore } from "./totals.ts";
 
 const HOUR = 3_600_000;
 
@@ -224,7 +224,7 @@ export function rangeOf(guess: Guess): Range {
 export function outlook(world: World, action: Action, hours: number, followers?: Followers) {
   const { sketch, crowd, likely } = meet(world, action, world.people, followers);
   const { account, channel } = sketch;
-  const age = Math.log(hours);
+  const age = ageOf(action.at + hours * HOUR, action.at);
   return {
     likely,
     numbers: (world.metrics.get(channel) ?? []).flatMap((metric): Change["numbers"] => {
@@ -288,7 +288,7 @@ export function compare(world: World, candidates: Action[][], hours: number, goa
     const everything = played.flatMap(({ planned }, candidate) => {
       const end = Math.max(...planned.map(({ at }) => at)) + hours * HOUR;
       return planned.filter((plan) => plan.channel === channel)
-        .map(({ sketch, crowd, at, likely }) => ({ candidate, sketch, crowd, likely, age: Math.log((end - at) / HOUR) }));
+        .map(({ sketch, crowd, at, likely }) => ({ candidate, sketch, crowd, likely, age: ageOf(end, at) }));
     });
     for (const metric of world.metrics.get(channel) ?? []) {
       const model = world.totals(channel, metric);

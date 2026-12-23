@@ -18,7 +18,7 @@ export type Asked = {
   reacted: Set<number>;
   did: Map<string, Set<number>>;
   /** On the log scale: `actual` against what was held likely. `growth` is what age adds. */
-  numbers: { metric: string; at: number; age: number; guess: Guess; actual: number; growth: number }[];
+  numbers: { metric: string; at: number; age: number; guess: Guess; actual: number; growth: (age: number) => number }[];
 };
 
 /** Asked about a post it had seen, it goes on from the last it knew; null where nothing came since. `who`: whether it is asked who comes, or only what numbers the post gets. */
