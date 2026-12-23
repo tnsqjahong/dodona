@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { build, compare, estimate, knowable, watch, type Action, type Raw } from "../src/index.ts";
+import { build, compare, estimate, knowable, type Action, type Raw } from "../src/index.ts";
 import { market } from "../src/market.ts";
 
 const worldOf = (raw: Raw, at: number) => estimate(build(knowable(raw, at)));
@@ -51,22 +51,6 @@ test("one person on two channels is one person once they say so", () => {
   const facts = build(knowable(raw, 5));
   assert.equal(facts.people.length, 2);
   assert.deepEqual(facts.people[facts.accounts[2]!.person], { accounts: [1, 2], posts: [1, 2], reactedTo: [0], did: [] });
-});
-
-test("whom to look at next goes by what was not seen yet, and not by who the company is", () => {
-  const account = (id: string, company: boolean) => ({ id, channel: "x", handle: id, company });
-  const by = (id: string, author: string, replyTo: string | null, at = 1) =>
-    ({ id, author, observedAt: at, readAt: at, postedAt: at, text: "", format: null, replyTo, quoteOf: null });
-  const seenFor = (company: string): Raw => ({
-    accounts: ["shop", "fan", "stranger", "quiet"].map((id) => account(id, id === company)),
-    posts: [by("p", "shop", null, 9), by("r", "fan", "p", 9), by("s", "stranger", null)],
-    // Someone known only for what they did about a stranger's post, and never looked at.
-    interactions: [{ actor: "quiet", kind: "like", post: "s", account: null, product: null, via: null, at: 1, observedAt: 1 }], observations: [],
-  });
-  const order = (company: string) => watch(build(knowable(seenFor(company)))).map(({ handle }) => handle);
-  assert.deepEqual(order("shop"), order("stranger"));
-  assert.deepEqual(new Set(order("shop").slice(0, 2)), new Set(["stranger", "quiet"]));
-  assert.equal(watch(build(knowable(seenFor("shop")))).find(({ handle }) => handle === "quiet")!.looked, null);
 });
 
 test("little, ordinary data never gives impossible or falsely certain answers", () => {

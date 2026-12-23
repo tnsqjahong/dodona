@@ -71,7 +71,7 @@ likes), and `low` to `high` is the 80% range. Your own data goes in as files in 
 | `openings <channel/handle> <hours> <data...>` | What was unexpected in the last hours, who is waiting, where and when to act |
 | `proof <drafts> <channel/handle/number> <data...>` | Who came to that post, and how it changed the answer |
 | `score <channel/handle> <data...>` | How right it is on this data |
-| `watch <data...>` | Whom to look at next: whoever has most that was not seen yet |
+| `find <question> <data...>` | People or posts by whatever is known of them |
 | `market` | Make a made-up market |
 
 ## Use it in your own service

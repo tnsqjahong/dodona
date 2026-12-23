@@ -55,8 +55,10 @@ test("data and drafts in, what would happen out", async () => {
     const { best, drafts } = JSON.parse((await run("compare", asked, data)).stdout);
     assert.ok(best === null || drafts.some(({ name }: any) => name === best));
     assert.ok(drafts.every(({ people, numbers }: any) => people[0].handle && numbers.some(({ metric }: any) => metric === "views")));
-    const [next] = JSON.parse((await run("watch", data)).stdout);
-    assert.ok(next.handle && next.did + next.drew >= 0);
+    const question = join(dir, "question.json");
+    await writeFile(question, JSON.stringify({ of: "posts", where: [{ name: "by.handle", is: "=", value: "author-3" }], sort: { by: "numbers.views", down: true }, count: 3 }));
+    const { total, found } = JSON.parse((await run("find", question, data)).stdout);
+    assert.ok(total > 3 && found.length === 3 && found.every(({ by }: any) => by.handle === "author-3") && found[0].numbers.views >= found[1].numbers.views);
 
     await writeFile(data, JSON.stringify({ posts: [] }));
     await assert.rejects(run("compare", asked, data), ({ code, stderr }: any) => code === 1 && stderr.includes("market.json"));

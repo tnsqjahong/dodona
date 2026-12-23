@@ -1,33 +1,16 @@
-// People as someone reads them: what they did, and apart from it what is guessed.
+// One person as someone reads them: what they did, and apart from it what is guessed.
 import type { Facts } from "./facts.ts";
 import { paceAgainstUsual } from "./people.ts";
 import { SURE } from "./solve.ts";
 import type { World } from "./world.ts";
 
 type Name = { id: string; channel: string; handle: string };
-export type Listed = { accounts: Name[]; company: boolean; posts: number; reactions: number; reactedToThem: number; lastSeen: string | null };
 
 const byPost = (facts: Facts) => (a: number, b: number) => (facts.posts[b]!.postedAt ?? 0) - (facts.posts[a]!.postedAt ?? 0);
 const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
 const named = (facts: Facts, person: number): Name[] =>
   facts.people[person]!.accounts.map((i) => facts.accounts[i]!)
     .map(({ id, channel, handle }) => ({ id, channel, handle }));
-
-/** Everyone, those who do most first. */
-export function peopleIn(facts: Facts): Listed[] {
-  return facts.people.map(({ accounts, posts, reactedTo }, person) => ({
-    accounts: named(facts, person),
-    company: accounts.some((i) => facts.accounts[i]!.company),
-    posts: posts.length,
-    reactions: reactedTo.length,
-    reactedToThem: posts.reduce((sum, post) => sum + facts.posts[post]!.reactors.size, 0),
-    lastSeen: iso([...posts, ...reactedTo].reduce<number | null>((last, post) => {
-      const at = facts.posts[post]!.postedAt;
-      return at !== null && (last === null || at > last) ? at : last;
-    }, null)),
-  }))
-    .sort((a, b) => b.posts + b.reactions - a.posts - a.reactions || a.accounts[0]!.handle.localeCompare(b.accounts[0]!.handle));
-}
 
 export type Portrait = {
   accounts: Name[];

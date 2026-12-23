@@ -10,7 +10,7 @@ this document is whoever uses the engine to try out what they are about to do.
 
 **The point is judgment.** Suggestions are easy to come by. But without knowing what would happen if one were followed,
 nobody can say whether it is good or bad. What Dodona gives is neither a suggestion nor a shortlist, but a state in which
-one can judge.
+one can judge. Where to look and what matters differ from one who looks to the next, so it is theirs to say.
 
 **What makes judgment possible is a world of individuals.** A market is not an average; it is people. "40 reactions" is no
 ground for a judgment. One has to know which 40 would move, and why. Forty who already know the company and forty who never
@@ -54,7 +54,7 @@ stageOf(facts)                      // a word that changes when it is time to le
 pack(world), unpack(bytes)          // keep a finished world and open it again
 compare(world, candidates, hours, goal)  // for each candidate, who moves and how large the numbers get; actions are told in the same words as posts
 score(raw)                          // scored on unseen posts; piece by piece with testsOf, mark, summedUp
-watch(facts)                        // whom to look at next: whoever has most that was not seen yet
+find(facts, question)               // people or posts by whatever is known of them, in the order asked for
 newsSince(before, facts)            // posts and people that went far beyond what the world of then expected
 waiting(facts)                      // those who spoke to the company and got no answer
 openings(world, account, where, hours, most, best)  // where and when acting would move many

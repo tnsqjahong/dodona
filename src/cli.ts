@@ -3,14 +3,15 @@
 import { readFile } from "node:fs/promises";
 import { parseBatch } from "./batch.ts";
 import { build } from "./facts.ts";
+import { find, type Question } from "./find.ts";
 import { accountId, gather, postId, refOf } from "./gather.ts";
+import { mapOf } from "./map.ts";
 import { market, marketFile } from "./market.ts";
 import { hoursFrom, newsSince, openings, waiting } from "./openings.ts";
 import { cameOf, lesson, unseen } from "./proof.ts";
 import { parseQuestion } from "./question.ts";
 import { knowable, type Raw } from "./raw.ts";
 import { score } from "./score.ts";
-import { watch } from "./watch.ts";
 import { compare, estimate, type Change } from "./world.ts";
 
 async function opened<T>(path: string, parse: (file: string) => T): Promise<T> {
@@ -85,10 +86,12 @@ const commands: Record<string, { takes: string; least: number; does: string; run
     takes: "<channel/handle> <data.json...>", least: 2, does: "how right it is on this data, next to a simple guess",
     run: async (own, ...paths) => score(gather(await read(paths), [ownOf(own!)])),
   },
-  watch: {
-    takes: "<data.json...>", least: 1, does: "whom to look at next: whoever has most that was not seen yet",
-    async run(...paths) {
-      return watch(factsOf(gather(await read(paths)))).map(({ account: _, looked, ...rest }) => ({ ...rest, looked: looked && new Date(looked).toISOString() }));
+  find: {
+    takes: "<question.json> <data.json...>", least: 2, does: "people or posts by whatever is known of them",
+    async run(asked, ...paths) {
+      const facts = factsOf(gather(await read(paths)));
+      const question = await opened(asked!, (file) => JSON.parse(file) as Question);
+      return find(facts, question, question.near === undefined ? undefined : mapOf(facts));
     },
   },
   openings: {

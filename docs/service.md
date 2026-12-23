@@ -109,6 +109,23 @@ then. How far was looked is told by the data itself: days nobody looked are not 
 - `accountOf(accounts[0])` gives the channel and handle an id stands for.
 - Whether to believe any of it, `score(raw)` tells first: `world` must be better than `guess`.
 
+## Looking at the world
+
+`find` gives people or posts by whatever is known of them, in the order asked for. It chooses nothing by itself: what matters is
+for whoever looks to judge.
+
+```ts
+const { total, found } = find(world.facts, {
+  of: "people",
+  where: [{ name: "cameFor", is: "has", value: "menu" }, { name: "met", is: "=", value: false }],
+  sort: { by: "did.like", down: true },
+});
+```
+
+These are people who moved for posts about a menu and never had anything to do with you. Everything in an answer can be a condition,
+under its name (`told.followers`, `traits.topic`, `numbers.views`), and so can what is not known: `{ "name": "text", "is": "known", "value": false }`.
+With `near` and the map (`mapOf(world.facts)`) as the third argument, everyone is also told by how far they lie from an account.
+
 ## Running it as a service
 
 The engine keeps nothing. There are two things to keep.

@@ -1,7 +1,8 @@
 export { parseBatch, Traits as traitsShape, words, type AccountRef, type Batch } from "./batch.ts";
 export { build, type Facts } from "./facts.ts";
 export { accountId, accountOf, gather, postId, refOf } from "./gather.ts";
-export { peopleIn, whoIs, type Listed, type Portrait } from "./look.ts";
+export { find, type Condition, type Found, type FoundPerson, type FoundPost, type Question as Asked } from "./find.ts";
+export { whoIs, type Portrait } from "./look.ts";
 export { mapOf, type Map2D } from "./map.ts";
 export { firstMet, hoursFrom, newsSince, openings, waiting, type News, type Opening } from "./openings.ts";
 export { cameOf, lesson, record, unseen, type Came, type Kept, type Lesson } from "./proof.ts";
@@ -13,7 +14,6 @@ export { FORMULAS, type Case, type Fitted, type Formula } from "./formulas.ts";
 export { parseQuestion, type Question } from "./question.ts";
 export { knowable, type Raw, type RawAt, type Traits } from "./raw.ts";
 export { mark, score, summedUp, testsOf, type Marks, type Score, type Stretch, type Test } from "./score.ts";
-export { watch, type Watched } from "./watch.ts";
 export { stageOf, step } from "./stage.ts";
 export { compare, estimate, loreOf, pack, packLore, recall, unpack, unpackLore, type Ways, type Action, type Change, type Comparison, type Goal, type Lore, type Mover, type Carrier, type Range, type Unknown, type World } from "./world.ts";
 export { SURE } from "./solve.ts";
