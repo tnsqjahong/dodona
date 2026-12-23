@@ -2,11 +2,8 @@
 
 **Build a world of individual people from data, and try what you are about to do in it first.**
 
-Dodona was an ancient Greek oracle. People came there before they did something, to ask whether they would be better
-off for it, and the answer was read, it is said, from the rustling of an oak's countless leaves.
-
-Dodona does the same. It builds people one by one from what was collected, and when you put in what you mean to do, it
-shows who would move and why. Judging is up to people.
+It builds people one by one from what was collected, and when you put in what you mean to do, it shows who would move and why.
+The name is that of the ancient Greek oracle people asked before they acted.
 
 ## What it does
 
@@ -17,9 +14,8 @@ shows who would move and why. Judging is up to people.
    winner, and what it cannot know it says it does not know.
 3. **It proves.** Once something was really done, it shows person by person who came, who came for the first time, and
    what they did after.
-4. **It learns.** Every value is set anew as data comes in. Something faint is not thrown away but faintly believed, and
-   believed more as it repeats. Each formula has as much say as it has been right. The same drafts are run again on the
-   world before and after a result, to show what that result changed.
+4. **It learns.** Every value is set from the data, and set anew as more comes in. The same drafts can be run on the world
+   before and after a result, to show what that result changed.
 5. **It scores itself.** It foretells posts it has not seen, and measures whether that beats a simple guess and gets
    better as data grows.
 
@@ -107,7 +103,7 @@ them, better not to decide by what it foretells.
 ## Documents
 
 - [Build your own service](docs/service.md): bringing data over, asking, reading, running
-- [Design](docs/design.md): the philosophy, the calculation, and the rules checked with every change
+- [How it works](docs/design.md): the parts, the variables and formulas, and what each answer means
 - [Raw format](docs/raw-format.md): the shape of what goes in
 
 ## Personal data

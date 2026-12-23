@@ -105,14 +105,13 @@ then. How far was looked is told by the data itself: days nobody looked are not 
 
 - If `best.candidate` is `null`, no one can say that either is better. `best.chances` holds each one's chance of being best.
 - `why` is the one thing that sets this person apart most. It may be that they have more of it, or less. What the names
-  mean is in the [design](design.md#who-moves).
+  mean is in [How it works](design.md#who-moves).
 - `accountOf(accounts[0])` gives the channel and handle an id stands for.
 - Whether to believe any of it, `score(raw)` tells first: `world` must be better than `guess`.
 
 ## Looking at the world
 
-`find` gives people or posts by whatever is known of them, in the order asked for. It chooses nothing by itself: what matters is
-for whoever looks to judge.
+`find` gives people or posts by whatever is known of them, in the order asked for.
 
 ```ts
 const { total, found } = find(world.facts, {

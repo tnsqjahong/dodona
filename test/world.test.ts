@@ -26,6 +26,14 @@ test("days nobody looked are not days nothing happened", () => {
   assert.deepEqual(ask(last + 5 * day, last + 7 * day), ask(last, last + 7 * day));
 });
 
+test("a world can be made where a few posts are years older than the rest", () => {
+  const { raw, end } = market({ posts: 40, people: 30 });
+  const old = new Set(raw.posts.toSorted((a, b) => a.observedAt - b.observedAt).slice(0, 5).map(({ id }) => id));
+  const posts = raw.posts.map((each) => (old.has(each.id) ? { ...each, postedAt: each.postedAt! - 1200 * 86_400_000 } : each));
+  const [change] = compare(worldOf({ ...raw, posts }, end), [[post(end)]], 24).changes;
+  assert.ok([change!.named, ...change!.numbers.flatMap(({ range }) => [range.low, range.middle, range.high])].every(Number.isFinite));
+});
+
 test("what was never seen is unknown, not zero", () => {
   const raw: Raw = {
     accounts: [{ id: "a", channel: "x", handle: "a", company: true }],

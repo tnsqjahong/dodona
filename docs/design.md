@@ -1,36 +1,11 @@
-# Design
+# How it works
 
-**Work out, from raw data, a world made of the company, its customers and every single person in the market; run an
-action in that world first; see who moves and why; then decide.**
+Dodona works out, from raw data, a world made of the company, its customers and every single person in the market. An action is
+run in that world first, to see who would move and why. "The company" in this document is whoever uses the engine.
 
-Every decision about the structure follows from this sentence. What does not serve it is not built. "The company" in
-this document is whoever uses the engine to try out what they are about to do.
-
-## Philosophy
-
-**The point is judgment.** Suggestions are easy to come by. But without knowing what would happen if one were followed,
-nobody can say whether it is good or bad. What Dodona gives is neither a suggestion nor a shortlist, but a state in which
-one can judge. Where to look and what matters differ from one who looks to the next, so it is theirs to say.
-
-**What makes judgment possible is a world of individuals.** A market is not an average; it is people. "40 reactions" is no
-ground for a judgment. One has to know which 40 would move, and why. Forty who already know the company and forty who never
-met it are different results.
-
-**It is a model of a decision.** Like [Palantir's ontology](https://www.palantir.com/docs/foundry/ontology/why-ontology), it
-puts the decision at the center, not the data.
-
-| | In Dodona |
-|---|---|
-| Data | People (customers and the market), posts, reactions, the ties between them |
-| Logic | The model and `compare`. Can be replaced |
-| Scenario | What comes of running an action in the world. The world itself stays as it was |
-| Action | The chosen one is done for real. Its result comes back as raw data |
-
-**The world comes first.** It is everyone in the market, and the company is one of them. What would happen if anyone at all
-did something is asked in the same way. Any decision needs the world, so it is not narrowed to fit one decision. A new kind of
-decision adds one more goal; it does not get a calculation of its own.
-
-A draft is run in the same world whether a person or an AI wrote it. Writing is not what Dodona does.
+- **People, not averages.** Every person seen is kept as one person, and numbers are foretold from who would come.
+- **Anyone's action can be asked about**, not only the company's.
+- **Facts and guesses are kept apart.** Nothing collected is ever changed by what is estimated.
 
 ## Flow
 
@@ -65,60 +40,30 @@ lesson(without, world, candidates, hours, goal)  // what a result taught the wor
 record(kept)                        // how right the forecasts have been so far
 ```
 
-- `compare` takes only a `World`. There is no place for raw data or real results, so the types keep the future from
-  leaking in. The one boundary is `knowable`.
-- What counts as known at a time goes by **when it was observed**, not when it was received.
-- `build` states facts and `estimate` guesses, and they are kept apart. Facts stay as they are when the model changes.
+What counts as known at a time goes by **when it was observed**, not when it was received.
 
 ## Calculation
 
-**Nothing about how people move is set by hand.** What matters how much, how much must be seen before someone counts as
-themselves, how fast the past fades: all of it is variable, and each value is **the one that best foretells what happened
-from the data just before it**. As data grows everything is set again from the start, so it improves by itself. Whether it
-really does is shown by `over` in `score`, each time there is twice as much data.
+Every value is the one that best foretells what happened from the data just before it: what matters how much, how much must be
+seen of someone before they count as themselves, how fast the past fades. For each post only values seen before it went up are used.
 
-**Whatever is asked, the structure is one.** Who comes, what they do when they come and how large the numbers get differ
-only in the question. All three look at the same things, ask the same formulas, and let the past fade in the same way.
+Three questions are asked of the same variables and the same formulas: who comes, what they do when they come, and how large the
+numbers get.
 
-- **There is one view of a post** (`sketch.ts`). Whether collected or a draft, it is drawn once as it was before anyone saw
-  it, and everything looks at that. There is one list of variables too (`features.ts`). Which variable matters to which
-  question is decided by data. Add a variable, and all three questions hear it.
-- **The past fades in one way** (`halfLife`, `fading`). For each question it is found out after how many days there is half
-  as much to learn. The recent past is cut into stretches, each is foretold from what came before it, and the pace that
-  does best is taken. It fades only as far as there is evidence that it does; with none, it stays.
+- **Little seen means a wide range.** Many explanations that fit what was seen are carried along, and each says something else.
+- **Rare and faint things count a little**, and more as they repeat.
+- **A hundred reactions to one post are not a hundred proofs.** How far cases of one post or one person move together is
+  measured, and they count that much less.
+- **The past fades** (`halfLife`) as far as there is evidence that it does; with none, it stays.
+- **Learning anew** happens once some kind of data has grown by a tenth or a kind never seen before turns up (`stageOf`). In
+  between, new data is read by what was learned last (`recall`).
 
-**What is known and what was learned are not the same.** Who did what changes with every look. How people and numbers go
-is learned from all data together, and a little more hardly moves it. So what is known is always everything up to now
-(`recall`), and what was learned is learned anew, all of it, once some kind of data has grown enough or a kind never seen
-before turns up (`stageOf`). When a world of the past is asked, it uses only what had been learned by then.
-
-Three things are still set by people.
-
-- **How to put it** (`SURE`, 80%): how wide a range to state, and when to call something the best. It is used in telling,
-  never in learning.
-- **How finely to compute** (`fine.ts`). Finer takes longer and is only a little sharper.
-- **How often to learn anew** (`anew` in `fine.ts`, when one kind of data has grown by 10%). If the world stays as it is the
-  answers are the same; if it turns suddenly, it is read as before until the next time. This is traded against the time
-  learning takes.
-
-**Nothing is cut off arbitrarily.** Rare words, few cases and many variables are not thrown out by some number. Instead it is
-worked out how far to believe them.
-
-- **No yes-or-no cuts.** Whether something faint is chance takes more looking to tell. So it is not thrown away but faintly
-  believed: more as it shows again, and less by itself if it does not. That goes for variables, formulas, the power to
-  bring others along, and how fast habits fade.
-- **No single explanation is picked.** Sometimes data cannot tell whether it was the words, the people who came, or the
-  hour. Then it does not settle on one, but carries along the many explanations that account for what was seen about
-  equally well. As more is seen, those that do not fit fall away.
-- **Evidence is counted by post and by person.** A hundred reactions to one post are one piece of evidence about that post.
-  How far cases of the same post or person move together is measured, and they are believed that much less.
-- **Little seen means a wide range**, since the explanations each say something else.
-- **Nothing seen later is used to learn about what came before.** For each post only values seen before it went up are used.
+How finely it computes stands in `fine.ts`. Ranges are 80% ranges (`SURE`).
 
 ### What becomes a variable
 
-First comes what every post has, and then **everything there is in the data** (`features.ts`). The code does not know what
-the names mean. Start putting in a new kind of data, and the next world has one more variable.
+What every post has, and then **everything there is in the data** (`features.ts`). Start putting in a new kind of data, and the
+next world has one more variable.
 
 | Data | Variables |
 |---|---|
@@ -136,16 +81,13 @@ is `{ "surface": "station", "copies": 3000, "cost": 200000 }`. For who gets to s
 the account: the data tells whether people whose `city` is the post's `city` come more. For a number, that there is one is
 a variable as well (`post cost: any`). A variable that was the same for every post has nothing to say and is left out.
 
-A word is not thrown away for being rare. Beyond 128 kinds, the rare ones share places. The weight of a variable that does
-not matter nears zero as more is seen. For a variable that is not in the data, work it out yourself and give it to
-`estimate(facts, { more })`.
+Beyond 128 kinds of a word, the rare ones share places. For a variable that is not in the data, work it out yourself and give it
+to `estimate(facts, { more })`.
 
 ### Which formula is used
 
-**No formula is fixed beforehand, and none is picked alone** (`formulas.ts`). Each learns from the earlier data and is asked
-about the latest, which it has not seen. It gets as much say as it was right, and the answer is their mix. At first they
-have about equal say; the more is seen, the louder those that are right. Who comes, what they do and how large the numbers
-get are each asked of **all the same formulas**.
+The answer is a mix of several (`formulas.ts`). Each learns from the earlier data and is asked about the latest, which it has not
+seen, and it gets as much say as it was right.
 
 | Formula | How it sees the world |
 |---|---|
@@ -243,8 +185,7 @@ over 80%. Otherwise there is no clear winner.
 
 ### Proof
 
-For each post that was really made, everyone who came is named, one by one. Even if the total is right, a judgment was wrong
-if other people came.
+For each post that was really made, everyone who came is named, one by one.
 
 - Who of those expected came, and who did not
 - Whether they are new to the world, and whether they met the company for the first time
@@ -253,9 +194,8 @@ if other people came.
 
 ### Learning
 
-There is no separate step for learning. A result comes in as raw data too, and the world is worked out from raw data again.
-What was learned is shown by holding two worlds against each other: one that has not seen the result (`unseen`) and one that
-has. What differs when the same drafts are run in both is all that the result taught.
+A result comes in as raw data like anything else. What it taught is shown by running the same drafts in two worlds: one that has
+not seen the result (`unseen`) and one that has.
 
 - How much the expected numbers changed
 - Who moves more than before, or less; who became known only through the result
@@ -265,7 +205,7 @@ One great hit is not simply believed. How far to believe it comes from how much 
 
 ### Openings
 
-Even without a draft, the world speaks first.
+What can be asked without a draft.
 
 - **The unexpected** (`newsSince`): the world of some days ago is asked about what came after, and only posts and people far
   from what it expected are kept. Ask often enough and something will stand out by chance, so of those kept no more than
@@ -293,16 +233,3 @@ becoming a customer is not. This is data from watching, so it does not prove cau
 - Accounts are taken as one person only if that person said so (`same_as`). They are never matched by guess.
 - The engine only reads the files it is given; it keeps and sends nothing. Who may see what and when it is deleted is up to
   whoever uses the engine.
-
-## Rules checked with every change
-
-1. The world is made of the company and people. Totals and groups are views worked out from it.
-2. The world is worked out from raw data alone. There are no weights, labels or approvals set by hand.
-3. Facts and estimates are not mixed.
-4. No person is made up. Those not known by name are only a number.
-5. A forecast reads only the world.
-6. Raw data comes in by one way. A customer's purchase is raw data just as a stranger's answer is.
-7. Not known is not known. It is not filled in with zero, nor with something near.
-8. The engine does not know which company it is, what trade it is in, or where anything is kept.
-9. No variable, and no way of learning, exists for one question alone.
-10. Each fact is told in one place. Whoever needs it asks there, and does not work it out again.

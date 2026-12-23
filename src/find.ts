@@ -1,6 +1,5 @@
 // The world as it can be asked: everyone and every post by whatever is known of
-// them, each thing under its name. What matters, and what comes first, is for
-// whoever asks to say; nothing is chosen for them here.
+// them, each thing under its name.
 import type { Facts } from "./facts.ts";
 import type { Map2D } from "./map.ts";
 import { firstMet } from "./openings.ts";

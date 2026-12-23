@@ -113,7 +113,7 @@ time or the words are alike.
 ## Anything at all
 
 Names are yours to choose. A value is a number or a word. Each becomes a variable, and the data decides whether
-it matters ([design](design.md#what-becomes-a-variable)).
+it matters ([how it works](design.md#what-becomes-a-variable)).
 
 | About | Where | For example |
 |---|---|---|

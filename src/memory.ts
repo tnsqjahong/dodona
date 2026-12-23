@@ -50,6 +50,7 @@ export type Memory = {
   week: Turn;
   active: number;
   lasting: Lasting;
+  /** The moment against which everything is counted. */
   from: number;
   /** How far this was seen. What came after was not seen, so it is taken neither for silence nor for time that fades. */
   until: number;
@@ -71,8 +72,34 @@ const turn = (at: number, round: number): Turn => {
   const angle = (2 * Math.PI * (at % round)) / round;
   return [Math.cos(angle), Math.sin(angle)];
 };
-/** How much something at this time counts, against something at the very start. */
+/** How much something at this time counts, against something at `from`. */
 export const worth = ({ lasting, from, until }: Memory, at: number, what: keyof Lasting) => 1 / fading(from, Math.min(at, until), lasting[what]);
+/** Beyond this, what is added up would soon be too large to be written down. */
+const LARGE = Math.sqrt(Number.MAX_VALUE);
+/**
+ * How much something counts that happens now. Only how much more than all before
+ * it matters, so once that is very much, it is counted against this moment from
+ * here on, and what was before is as little as it has faded to.
+ */
+function counting(memory: Memory, at: number): Lasting {
+  const now = { habit: worth(memory, at, "habit"), liking: worth(memory, at, "liking") };
+  if (Math.max(now.habit, now.liking) < LARGE) return now;
+  const [habit, liking] = [1 / now.habit, 1 / now.liking];
+  const all = <K>(map: Map<K, number>, by: number) => { for (const [key, value] of map) map.set(key, value * by); };
+  const tallied = (of: Tally) => { of.all *= habit; all(of.kinds, habit); };
+  const piled = (on: Heap) => { for (let i = 0; i < TEXT_SIZE; i++) on.words[i]! *= liking; on.texts *= liking; on.count *= liking; all(on.looks, liking); };
+  const active = (who: Self | Memory) => { for (const i of [0, 1] as const) { who.day[i] *= habit; who.week[i] *= habit; } who.active *= habit; };
+  for (const me of memory.selves.values()) {
+    active(me); tallied(me.acts); piled(me.loved); all(me.did, habit);
+    for (const each of me.ties.values()) tallied(each);
+    for (const each of me.channels.values()) { each.since *= habit; each.reacted *= habit; }
+  }
+  for (const each of [...memory.channels.values(), ...memory.authors.values()]) { each.posts *= habit; tallied(each.drew); }
+  for (const each of [memory.posted, memory.loved, ...memory.lovedBy.values()]) piled(each);
+  active(memory);
+  memory.from = Math.min(at, memory.until);
+  return { habit: 1, liking: 1 };
+}
 const more = <K>(map: Map<K, number>, key: K, by: number) => map.set(key, (map.get(key) ?? 0) + by);
 const kept = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   if (!map.has(key)) map.set(key, make());
@@ -117,8 +144,8 @@ function pile(on: Heap, post: Met, by: number) {
 
 /** A post appears. `watched` says whether those doing something about it were seen. */
 export function appear(memory: Memory, post: Met, watched: boolean) {
-  const by = worth(memory, post.at, "habit");
-  pile(memory.posted, post, worth(memory, post.at, "liking"));
+  const { habit: by, liking } = counting(memory, post.at);
+  pile(memory.posted, post, liking);
   arrive(memory, post.person, post.channel, post.at, by);
   if (watched) {
     memory.channels.get(post.channel)!.posts += by;
@@ -135,7 +162,7 @@ export function appear(memory: Memory, post: Met, watched: boolean) {
 export function react(memory: Memory, person: number, post: Met, { at, seen, share, kinds, again = false }: {
   at: number | null; seen: number; share: number; kinds: Iterable<readonly [kind: string, share: number]>; again?: boolean;
 }) {
-  const [now, liked] = [worth(memory, seen, "habit"), worth(memory, seen, "liking")];
+  const { habit: now, liking: liked } = counting(memory, seen);
   const me = arrive(memory, person, post.channel, at, share * now);
   me.last += share * Math.max(0, (at ?? post.at) - me.last);
   const tallies = [me.acts, kept(me.ties, post.person, tally), memory.channels.get(post.channel)!.drew, kept(memory.authors, post.person, () => ({ posts: 0, drew: tally() })).drew];
@@ -153,7 +180,7 @@ export function react(memory: Memory, person: number, post: Met, { at, seen, sha
 
 /** Someone does something about someone else: follows them, mentions them. Whether that wears off is for the data to say: how long ago it was is told as well. */
 export function bind(memory: Memory, from: number, to: number, kind: string, channel: string, at: number | null, seen: number) {
-  const by = worth(memory, seen, "habit");
+  const by = counting(memory, seen).habit;
   const me = arrive(memory, from, channel, at, by);
   arrive(memory, to, channel, null, by);
   const bond = kept(kept(me.bonds, kind, () => new Map<number, { times: number; last: number }>()), to, () => ({ times: 0, last: 0 }));
@@ -163,7 +190,7 @@ export function bind(memory: Memory, from: number, to: number, kind: string, cha
 
 /** Someone does something with one of the company's products. */
 export function use(memory: Memory, person: number, kind: string, channel: string, at: number | null, seen: number) {
-  const by = worth(memory, seen, "habit");
+  const by = counting(memory, seen).habit;
   more(arrive(memory, person, channel, at, by).did, kind, by);
 }
 
