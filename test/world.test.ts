@@ -53,17 +53,20 @@ test("one person on two channels is one person once they say so", () => {
   assert.deepEqual(facts.people[facts.accounts[2]!.person], { accounts: [1, 2], posts: [1, 2], reactedTo: [0], did: [] });
 });
 
-test("the collector is sent to the people nearest the company first", () => {
-  const account = (id: string) => ({ id, channel: "x", handle: id, company: id === "shop" });
-  const by = (id: string, author: string, replyTo: string | null) =>
-    ({ id, author, observedAt: 1, readAt: 1, postedAt: 1, text: "", format: null, replyTo, quoteOf: null });
-  const raw: Raw = {
-    accounts: ["stranger", "friend-of-fan", "fan", "shop"].map(account),
-    posts: [by("p", "shop", null), by("r", "fan", "p"), by("rr", "friend-of-fan", "r"), by("s", "stranger", null)],
-    interactions: [], observations: [],
-  };
-  const order = watch(build(knowable(raw, 1))).map(({ handle, steps }) => [handle, steps]);
-  assert.deepEqual(order, [["shop", 0], ["fan", 1], ["friend-of-fan", 2], ["stranger", null]]);
+test("whom to look at next goes by what was not seen yet, and not by who the company is", () => {
+  const account = (id: string, company: boolean) => ({ id, channel: "x", handle: id, company });
+  const by = (id: string, author: string, replyTo: string | null, at = 1) =>
+    ({ id, author, observedAt: at, readAt: at, postedAt: at, text: "", format: null, replyTo, quoteOf: null });
+  const seenFor = (company: string): Raw => ({
+    accounts: ["shop", "fan", "stranger", "quiet"].map((id) => account(id, id === company)),
+    posts: [by("p", "shop", null, 9), by("r", "fan", "p", 9), by("s", "stranger", null)],
+    // Someone known only for what they did about a stranger's post, and never looked at.
+    interactions: [{ actor: "quiet", kind: "like", post: "s", account: null, product: null, via: null, at: 1, observedAt: 1 }], observations: [],
+  });
+  const order = (company: string) => watch(build(knowable(seenFor(company)))).map(({ handle }) => handle);
+  assert.deepEqual(order("shop"), order("stranger"));
+  assert.deepEqual(new Set(order("shop").slice(0, 2)), new Set(["stranger", "quiet"]));
+  assert.equal(watch(build(knowable(seenFor("shop")))).find(({ handle }) => handle === "quiet")!.looked, null);
 });
 
 test("little, ordinary data never gives impossible or falsely certain answers", () => {

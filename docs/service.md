@@ -87,7 +87,7 @@ they are played out in order.
 If questions reach you as JSON, `parseQuestion` turns a [file of drafts](../examples/drafts.json) into this.
 
 The `own` in `gather(batches, own)` are the accounts you post from. Without them, purchases and sign-ups are not
-foretold, and neither who is waiting for an answer nor whom to look at next can be known.
+foretold, and nobody can say who is waiting for an answer.
 
 `knowable(raw)` takes everything that was seen. Give it a time, `knowable(raw, t)`, and the world is built from what had been seen by
 then. How far was looked is told by the data itself: days nobody looked are not taken for days nothing happened.

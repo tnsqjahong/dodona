@@ -41,7 +41,7 @@ export type Lore = {
   totals: Map<string, TotalsLore | null>;
 };
 
-/** One thing the company could do, told in the same words as a post that was seen: whatever can be learned of one can be asked of the other. Null says there is none. */
+/** One thing anyone in the world could do, told in the same words as a post that was seen: whatever can be learned of one can be asked of the other. Null says there is none. */
 export type Action = Pick<RawPost, "text" | "format" | "traits" | "replyTo" | "quoteOf"> & { account: string; at: number };
 
 export type Range = { low: number; middle: number; high: number };

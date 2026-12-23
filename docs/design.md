@@ -26,7 +26,8 @@ puts the decision at the center, not the data.
 | Scenario | What comes of running an action in the world. The world itself stays as it was |
 | Action | The chosen one is done for real. Its result comes back as raw data |
 
-**The world comes first.** Any decision needs the world, so the world is not narrowed to fit one decision. A new kind of
+**The world comes first.** It is everyone in the market, and the company is one of them. What would happen if anyone at all
+did something is asked in the same way. Any decision needs the world, so it is not narrowed to fit one decision. A new kind of
 decision adds one more goal; it does not get a calculation of its own.
 
 A draft is run in the same world whether a person or an AI wrote it. Writing is not what Dodona does.
@@ -53,7 +54,7 @@ stageOf(facts)                      // a word that changes when it is time to le
 pack(world), unpack(bytes)          // keep a finished world and open it again
 compare(world, candidates, hours, goal)  // for each candidate, who moves and how large the numbers get; actions are told in the same words as posts
 score(raw)                          // scored on unseen posts; piece by piece with testsOf, mark, summedUp
-watch(facts)                        // whom to look at next, nearest to the company first
+watch(facts)                        // whom to look at next: whoever has most that was not seen yet
 newsSince(before, facts)            // posts and people that went far beyond what the world of then expected
 waiting(facts)                      // those who spoke to the company and got no answer
 openings(world, account, where, hours, most, best)  // where and when acting would move many

@@ -86,10 +86,9 @@ const commands: Record<string, { takes: string; least: number; does: string; run
     run: async (own, ...paths) => score(gather(await read(paths), [ownOf(own!)])),
   },
   watch: {
-    takes: "<channel/handle> <data.json...>", least: 2, does: "whom to look at next, nearest to this account first",
-    async run(own, ...paths) {
-      return watch(factsOf(gather(await read(paths), [ownOf(own!)])))
-        .map(({ channel, handle, steps, did }) => ({ channel, handle, steps, did }));
+    takes: "<data.json...>", least: 1, does: "whom to look at next: whoever has most that was not seen yet",
+    async run(...paths) {
+      return watch(factsOf(gather(await read(paths)))).map(({ account: _, looked, ...rest }) => ({ ...rest, looked: looked && new Date(looked).toISOString() }));
     },
   },
   openings: {

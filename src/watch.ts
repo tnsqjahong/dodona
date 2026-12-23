@@ -1,39 +1,31 @@
-// Whom to look at next, so that the same people are seen again and again:
-// those nearest to the company first, going from person to person along
-// reactions; among equals, whoever does more.
+// Whom to look at next: whoever has most that was not seen yet.
 import type { Facts } from "./facts.ts";
 
-export type Watched = { account: string; channel: string; handle: string; steps: number | null; did: number };
-
-/** Person -> how many steps from the company, going from person to person along what they do about each other and their posts. Whoever no path leads to is not in it. */
-export function stepsFromCompany(facts: Facts): Map<number, number> {
-  const ties = facts.people.map(() => new Set<number>());
-  for (const { person, reactors } of facts.posts) {
-    for (const reactor of reactors.keys()) {
-      ties[person]!.add(reactor);
-      ties[reactor]!.add(person);
-    }
-  }
-  for (const { from, to } of facts.bonds) {
-    ties[from]!.add(to);
-    ties[to]!.add(from);
-  }
-  const steps = new Map<number, number>();
-  for (const { company, person } of facts.accounts) if (company) steps.set(person, 0);
-  for (const [person, distance] of steps) {
-    for (const other of ties[person]!) if (!steps.has(other)) steps.set(other, distance + 1);
-  }
-  return steps;
-}
+export type Watched = {
+  account: string; channel: string; handle: string;
+  /** What was seen of them so far: what they posted and did about others' posts, and how many did something about theirs. */
+  did: number; drew: number;
+  /** When something of their own was last seen, null if nothing ever was. */
+  looked: number | null;
+};
 
 export function watch(facts: Facts): Watched[] {
-  const steps = stepsFromCompany(facts);
-  return facts.accounts
-    .filter(({ person }) => person >= 0)
-    .map(({ id, channel, handle, person }) => {
-      const { posts, reactedTo } = facts.people[person]!;
-      return { account: id, channel, handle, steps: steps.get(person) ?? null, did: posts.length + reactedTo.length };
-    })
-    .sort((a, b) => (a.steps ?? Infinity) - (b.steps ?? Infinity) || b.did - a.did
-      || a.channel.localeCompare(b.channel) || a.handle.localeCompare(b.handle));
+  const latest = new Map<number, number>();
+  const see = (account: number, at: number) => latest.set(account, Math.max(latest.get(account) ?? 0, at));
+  facts.accounts.forEach(({ numbers, words }, account) => { for (const readings of [...numbers.values(), ...words.values()]) for (const { at } of readings) see(account, at); });
+  for (const { account, seenAt } of facts.posts) see(account, seenAt);
+  const seen = facts.people.map(({ posts, reactedTo }) => ({ did: posts.length + reactedTo.length, drew: posts.reduce((sum, post) => sum + facts.posts[post]!.reactors.size, 0) }));
+  // Someone of whom little was seen is taken to have as much to see as anyone.
+  const usual = seen.reduce((sum, { did, drew }) => sum + did + drew, 0) / Math.max(seen.length, 1);
+  // Whoever was never looked at is unseen for as long as anyone has looked at all.
+  let began = facts.at;
+  for (const { seenAt } of facts.posts) began = Math.min(began, seenAt);
+  for (const at of latest.values()) began = Math.min(began, at);
+  return facts.accounts.flatMap(({ id, channel, handle, person }, account) => {
+    if (person < 0) return [];
+    const { did, drew } = seen[person]!;
+    const looked = latest.get(account) ?? null;
+    return [{ missed: (did + drew + usual) * (facts.at - (looked ?? began)), account: id, channel, handle, did, drew, looked }];
+  }).sort((a, b) => b.missed - a.missed || b.did + b.drew - a.did - a.drew || a.channel.localeCompare(b.channel) || a.handle.localeCompare(b.handle))
+    .map(({ missed: _, ...rest }) => rest);
 }
