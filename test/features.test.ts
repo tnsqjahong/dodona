@@ -56,7 +56,7 @@ const casesOf = (count: number, chance: (a: number, b: number) => number, seed =
   const next = random(seed);
   return Array.from({ length: count }, (_, i) => {
     const [a, b] = [2 * next() - 1, 2 * next() - 1];
-    return { x: Float32Array.of(1, a, b), y: next() < logistic(chance(a, b)) ? 1 : 0, weight: 1, of: [Math.floor(i / 10), i % 10] };
+    return { at: i, x: Float32Array.of(1, a, b), y: next() < logistic(chance(a, b)) ? 1 : 0, weight: 1, of: [Math.floor(i / 10), i % 10] };
   });
 };
 
@@ -163,35 +163,58 @@ test("so does something that is no post at all: a flyer, by where it is handed o
   assert.equal(best!.candidate, 2);
 });
 
-test("whatever was seen of posts can be asked of a draft, also that it quotes another", () => {
+test("whatever was seen of posts can be asked of a draft, and is heard by whoever is asked: a quote moves fewer people here, and gets more views", () => {
   const quotes = new Map(raw.posts.map(({ id }, i) => [id, i % 3 === 0 && i > 0 ? raw.posts[i - 1]!.id : null]));
   const quoting: Raw = {
     ...raw, posts: raw.posts.map((post) => ({ ...post, quoteOf: quotes.get(post.id)! })),
     observations: raw.observations.map((row) => (row.metric === "views" && quotes.get(row.post!) ? { ...row, value: row.value * 4 } : row)),
+    interactions: raw.interactions.filter(({ post }, i) => !quotes.get(post!) || i % 3 === 0),
   };
   const { changes } = compare(estimate(build(knowable(quoting, end))), [draft({ quoteOf: raw.posts.at(-1)!.id }), draft({})], 24);
   const [quote, plain] = changes.map(({ numbers }) => numbers.find(({ metric }) => metric === "views")!.range.middle);
-  assert.ok(quote! > 2.5 * plain! && quote! < 6 * plain!, `${quote} against ${plain}`);
+  assert.ok(quote! > 2 * plain! && quote! < 6 * plain!, `${quote} against ${plain}`);
+  assert.ok(changes[0]!.named < 0.6 * changes[1]!.named, `${changes[0]!.named} against ${changes[1]!.named}`);
 });
 
 test("once things have turned, learning anew comes nearer to them and does not run past", () => {
-  // What a post looks like says nothing for long, and then all at once a great deal.
-  const next = random(5);
-  const [posts, turn] = [1000, 670];
-  const at = (i: number) => end - (posts - i) * 3_600_000 * 2;
-  const look = (i: number) => (i % 2 ? "video" : "text");
-  const size = (i: number, format: string) => Math.exp(6 + (i < turn ? 0 : format === "video" ? 1.1 : -1.1));
-  const turned: Raw = {
-    accounts: Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, channel: "x", handle: `a${i}`, company: i === 0 })),
-    posts: Array.from({ length: posts }, (_, i) => ({ id: `p${i}`, author: `a${Math.floor(next() * 10)}`, observedAt: at(i), readAt: at(i), postedAt: at(i), text: null, format: look(i), replyTo: null, quoteOf: null })),
-    interactions: [],
-    observations: Array.from({ length: posts }, (_, i) => ({ post: `p${i}`, account: null, metric: "views", value: Math.round(size(i, look(i)) * Math.exp(0.7 * normal(next))), observedAt: at(i) + 3_600_000 })),
-  };
-  const { changes } = compare(estimate(build(knowable(turned, end))), ["video", "text"].map((format): Action[] => [{ account: "a0", at: end, text: null, format, replyTo: null, quoteOf: null }]), 1);
-  ["video", "text"].forEach((format, i) => {
-    const { middle } = changes[i]!.numbers[0]!.range;
-    assert.ok(Math.abs(Math.log(middle / size(posts, format))) < 0.5, `${middle} for ${size(posts, format)}`);
+  // What a post looks like says nothing for long, and then all at once a great deal; long ago or only just now.
+  for (const turn of [670, 850]) {
+    const next = random(5);
+    const posts = 1000;
+    const at = (i: number) => end - (posts - i) * 3_600_000 * 2;
+    const look = (i: number) => (i % 2 ? "video" : "text");
+    const size = (i: number, format: string) => Math.exp(6 + (i < turn ? 0 : format === "video" ? 1.1 : -1.1));
+    const turned: Raw = {
+      accounts: Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, channel: "x", handle: `a${i}`, company: i === 0 })),
+      posts: Array.from({ length: posts }, (_, i) => ({ id: `p${i}`, author: `a${Math.floor(next() * 10)}`, observedAt: at(i), readAt: at(i), postedAt: at(i), text: null, format: look(i), replyTo: null, quoteOf: null })),
+      interactions: [],
+      observations: Array.from({ length: posts }, (_, i) => ({ post: `p${i}`, account: null, metric: "views", value: Math.round(size(i, look(i)) * Math.exp(0.7 * normal(next))), observedAt: at(i) + 3_600_000 })),
+    };
+    const { changes } = compare(estimate(build(knowable(turned, end))), ["video", "text"].map((format): Action[] => [{ account: "a0", at: end, text: null, format, replyTo: null, quoteOf: null }]), 1);
+    ["video", "text"].forEach((format, i) => {
+      const { middle } = changes[i]!.numbers[0]!.range;
+      assert.ok(Math.abs(Math.log(middle / size(posts, format))) < 0.5, `${middle} for ${size(posts, format)}`);
+    });
+  }
+});
+
+test("who comes turns with the world too, and where nothing turns nothing is forgotten", () => {
+  // At first they come for what is long, and lately for what is short.
+  const long = new Map(raw.posts.map(({ id, text }) => [id, [...text!].length > 20]));
+  const [first, last] = [raw.posts[0]!.postedAt!, raw.posts.at(-1)!.postedAt!];
+  const lately = new Map(raw.posts.map(({ id, postedAt }) => [id, postedAt! > first + 0.75 * (last - first)]));
+  const liked = (turned: boolean): Raw => ({
+    ...raw, posts: raw.posts.map((post) => ({ ...post, traits: { size: long.get(post.id) ? "long" : "short" } })),
+    interactions: raw.interactions.filter(({ post }, i) => long.get(post!) !== (turned && lately.get(post!)) || i % 4 === 0),
   });
+  const ask = (turned: boolean) => {
+    const world = estimate(build(knowable(liked(turned), end)));
+    const [much, little] = compare(world, ["long", "short"].map((size) => draft({ traits: { size } })), 24).changes.map(({ named }) => named);
+    return { much: much!, little: little!, days: learned(world.people!).days };
+  };
+  const [still, turned] = [ask(false), ask(true)];
+  assert.ok(still.much > 2 * still.little && turned.little > 1.5 * turned.much, JSON.stringify([still, turned]));
+  assert.ok(turned.days < still.days, JSON.stringify([still, turned]));
 });
 
 test("what came of a post is not taken for what brought it", () => {

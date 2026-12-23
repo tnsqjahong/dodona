@@ -2,14 +2,10 @@
 // to whom, what kind of thing, about what, at which hours. Something newer
 // counts for more by as much as something older has faded. How the counts are to
 // be read is not known here (`people.ts`, `doing.ts`).
-import type { Said } from "./facts.ts";
-import type { Given } from "./features.ts";
-import type { Traits } from "./raw.ts";
-import { dot } from "./solve.ts";
-import { TEXT_SIZE, textVector } from "./text.ts";
+import type { Given } from "./sketch.ts";
+import { DAY, dot, fading } from "./solve.ts";
+import { TEXT_SIZE } from "./text.ts";
 
-const HOUR = 3_600_000;
-export const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 
 /** Days after which something seen counts half, or Infinity if it never grows old: for what someone does and with whom, and for what they like. */
@@ -59,31 +55,10 @@ export type Memory = {
   until: number;
 };
 
-/** A post, or a draft, as people meet it. */
-export type Encounter = {
-  person: number; channel: string; at: number;
-  /** Its text as numbers. */
-  words: Float64Array | null;
-  /** What it looks like: its format and whatever else was said of it in a word, as [name, word]. */
-  looks: [string, string][];
-  /** For an answer, the people already at the post it answers. */
-  there: ReadonlySet<number> | null;
-  /** How long its author had been silent, on the log scale. */
-  gap: number | null;
-  given: Omit<Given, "person">;
-};
-export function encounter({ person, account, channel, at, text, format, traits, there, last }: {
-  person: number; account: number; channel: string; at: number; text: string | null; format: string | null; traits: Traits;
-  there: ReadonlySet<number> | null; last: Said | null;
-}): Encounter {
-  return {
-    person, channel, at, there, words: text === null ? null : textVector(text), gap: last && Math.log1p((at - last.at) / HOUR),
-    looks: Object.entries({ ...traits, ...(format !== null && { format }) }).filter((each): each is [string, string] => typeof each[1] === "string"),
-    given: { at, channel, account, format, traits },
-  };
-}
+/** What is counted of a post. */
+export type Met = Pick<Given, "person" | "channel" | "at" | "words" | "looks" | "there">;
 /** A moment on a channel, without any post in it. */
-export const nothing = (channel: string, at: number) => encounter({ person: -1, account: -1, channel, at, text: null, format: null, traits: {}, there: null, last: null });
+export const nothing = (channel: string, at: number): Met => ({ person: -1, channel, at, words: null, looks: [], there: null });
 
 const tally = (): Tally => ({ all: 0, kinds: new Map() });
 const heap = (): Heap => ({ words: new Float64Array(TEXT_SIZE), texts: 0, looks: new Map(), count: 0 });
@@ -97,7 +72,7 @@ const turn = (at: number, round: number): Turn => {
   return [Math.cos(angle), Math.sin(angle)];
 };
 /** How much something at this time counts, against something at the very start. */
-export const worth = ({ lasting, from, until }: Memory, at: number, what: keyof Lasting) => 2 ** ((Math.min(at, until) - from) / DAY / lasting[what]);
+export const worth = ({ lasting, from, until }: Memory, at: number, what: keyof Lasting) => 1 / fading(from, Math.min(at, until), lasting[what]);
 const more = <K>(map: Map<K, number>, key: K, by: number) => map.set(key, (map.get(key) ?? 0) + by);
 const kept = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   if (!map.has(key)) map.set(key, make());
@@ -131,7 +106,7 @@ function arrive(memory: Memory, person: number, channel: string, at: number | nu
   return me;
 }
 
-function pile(on: Heap, post: Encounter, by: number) {
+function pile(on: Heap, post: Met, by: number) {
   if (post.words) {
     for (let i = 0; i < TEXT_SIZE; i++) on.words[i]! += by * post.words[i]!;
     on.texts += by;
@@ -141,7 +116,7 @@ function pile(on: Heap, post: Encounter, by: number) {
 }
 
 /** A post appears. `watched` says whether those doing something about it were seen. */
-export function appear(memory: Memory, post: Encounter, watched: boolean) {
+export function appear(memory: Memory, post: Met, watched: boolean) {
   const by = worth(memory, post.at, "habit");
   pile(memory.posted, post, worth(memory, post.at, "liking"));
   arrive(memory, post.person, post.channel, post.at, by);
@@ -157,7 +132,7 @@ export function appear(memory: Memory, post: Encounter, watched: boolean) {
  * happened, less for what is only likely; so is that of each of `kinds`.
  * `again`: they had been there already, and only did more.
  */
-export function react(memory: Memory, person: number, post: Encounter, { at, seen, share, kinds, again = false }: {
+export function react(memory: Memory, person: number, post: Met, { at, seen, share, kinds, again = false }: {
   at: number | null; seen: number; share: number; kinds: Iterable<readonly [kind: string, share: number]>; again?: boolean;
 }) {
   const [now, liked] = [worth(memory, seen, "habit"), worth(memory, seen, "liking")];
@@ -207,7 +182,7 @@ export type Counts = {
   /** For each kind of bond, from them to the author and from the author to them: how often, and how many days ago last; null where there is none. */
   to: ({ times: number; days: number } | null)[]; from: ({ times: number; days: number } | null)[];
   did: number[];
-  silent: number; there: number; answer: number; gap: number | null;
+  silent: number; there: number;
 };
 /** What there is to go by for what one person does, once they come: of so many things done, so many of each kind. */
 export type Acts = {
@@ -221,7 +196,7 @@ export type Acts = {
 };
 
 /** Counts everyone before one post; what is the same for all of them is counted once. */
-export function counter(memory: Memory, post: Encounter, kinds: Kinds): { counts: (person: number) => Counts; acts: (person: number) => Acts } {
+export function counter(memory: Memory, post: Met, kinds: Kinds): { counts: (person: number) => Counts; acts: (person: number) => Acts } {
   const now = worth(memory, post.at, "habit");
   const liked = worth(memory, post.at, "liking");
   const here = memory.channels.get(post.channel)!;
@@ -273,7 +248,7 @@ export function counter(memory: Memory, post: Encounter, kinds: Kinds): { counts
         to: kinds.bonds.map((kind) => bondOf(me.bonds.get(kind)?.get(post.person))), from: kinds.bonds.map((kind) => bondOf(author?.bonds.get(kind)?.get(person))),
         did: kinds.did.map((kind) => (me.did.get(kind) ?? 0) / now),
         silent: Math.max(Math.min(post.at, memory.until) - me.last, 0) / DAY,
-        there: post.there?.has(person) ? 1 : 0, answer: post.there ? 1 : 0, gap: post.gap,
+        there: post.there?.has(person) ? 1 : 0,
       };
     },
     acts: (person) => {

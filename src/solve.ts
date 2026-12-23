@@ -162,6 +162,29 @@ export const CHANCE: Loss = {
 /** How large something is, where being off either way is as bad; `weight` is then one over how far such things spread. */
 export const SIZE: Loss = { even: true, cost: (f, y) => (y - f) ** 2 / 2, slope: (f, y) => y - f, curve: () => 1 };
 
+export const DAY = 86_400_000;
+/** How much something seen at a time still counts later on, where it counts half after so many days. This is the one way in which the past grows old. */
+export const fading = (then: number, now: number, days: number): number => 2 ** ((then - now) / DAY / days);
+/**
+ * After how many days something counts half, for whatever it is taken for;
+ * Infinity where it never grows old. From never, by halves of all that was seen
+ * (`span`, in days), it is tried how far off each is, case by case (`missed`).
+ * Each is believed as far as it foretells better than the others, and that it
+ * fades at all as far as there is evidence for it. `of`: as in `belief`.
+ */
+export function halfLife(span: number, missed: (days: number) => number[], of: ArrayLike<number>): number {
+  const total = (list: number[]) => list.reduce((sum, value) => sum + value, 0);
+  const tries = [{ days: Infinity, missed: missed(Infinity) }];
+  // The same cases are asked about each time, so that two ways differ by nothing else; past its best it only gets worse.
+  for (let days = span; days > 1 / 24; days /= 2) {
+    tries.push({ days, missed: missed(days) });
+    const costs = tries.map((each) => total(each.missed));
+    if (costs.length > 3 && costs.at(-1)! > costs.at(-2)! && costs.at(-2)! > costs.at(-3)!) break;
+  }
+  const believed = belief(tries.map((each) => each.missed), of);
+  return 1 / tries.reduce((sum, { days, missed }, i) => sum + (believed[i]! * evidence(tries[0]!.missed, missed, of)) / days, 0);
+}
+
 /** What was to be seen, and what came. `of`: what this belongs to, the same post or the same person: those share their luck. */
 type Case = { x: ArrayLike<number>; y: number; weight: number; of?: readonly number[] };
 

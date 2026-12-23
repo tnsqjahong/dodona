@@ -5,10 +5,10 @@
 // often right, for each thing foretold apart, and anew whenever more is known.
 // To try another way of thinking, add it to the list.
 import { FINE } from "./fine.ts";
-import { belief, dot, fitWeighed, tail, type Loss } from "./solve.ts";
+import { belief, DAY, dot, fading, fitPlain, fitWeighed, halfLife, tail, type Loss } from "./solve.ts";
 
-/** One case: what was to be seen (`x[0]` is always 1) and what came. `of`: the post, and the person or account, it belongs to. */
-export type Case = { x: Float32Array; y: number; weight: number; of: readonly [post: number, who: number] };
+/** One case: what was to be seen (`x[0]` is always 1) and what came, and when. `of`: the post, and the person or account, it belongs to. */
+export type Case = { at: number; x: Float32Array; y: number; weight: number; of: readonly [post: number, who: number] };
 /** What is expected, from what is to be seen: log odds of a chance, or a size. */
 export type Fitted = (x: Float32Array) => number;
 /**
@@ -216,20 +216,42 @@ export const together = (formulas: Formula[], said: Voice[]): Fitted => {
 /** What they said together of one of the cases that came last, before it was shown to them, and what came. */
 export type Tested = { said: number; y: number; weight: number };
 
+/** The same cases as they count by the end, where what was learned from them grows old so fast. */
+export const aged = <C extends { at: number; weight: number }>(cases: C[], days: number, now = cases.at(-1)?.at ?? 0): C[] =>
+  (days === Infinity ? cases : cases.map((each) => ({ ...each, weight: each.weight * fading(each.at, now, days) })));
+
+/** Where each of the latest stretches begins, and where the last one ends. */
+export const stretchesOf = (count: number): number[] => Array.from({ length: FINE.stretches + 1 }, (_, i) => Math.round(count * (1 - FINE.latest * (1 - i / FINE.stretches))));
+
+/** How fast what these cases teach grows old, after how many days one counts half: found by foretelling each of the latest stretches from all that came before it. `cases` in the order they happened. */
+export function lasting(cases: Case[], prior: number[], loss: Loss): number {
+  const some = cases.filter((_, i) => i % Math.ceil(cases.length / FINE.fading) === 0);
+  const cuts = stretchesOf(some.length);
+  // Where all came alike there is nothing that could have changed.
+  if (cuts[0]! < 2 || cuts[0] === some.length || some.every(({ y }) => y === some[0]!.y)) return Infinity;
+  let near: ArrayLike<number> = prior;
+  return halfLife((some.at(-1)!.at - some[0]!.at) / DAY, (days) => cuts.slice(1).flatMap((end, i) => {
+    near = fitPlain(aged(some.slice(0, cuts[i]), days), prior, loss, near);
+    return some.slice(cuts[i], end).map(({ x, y, weight }) => weight * loss.cost(dot(near, x), y));
+  }), some.slice(cuts[0]).map(({ of }) => of[0]));
+}
+
 /**
  * Asks them all: each learns from what came before and is asked about what came
- * last, and then learns from all. `cases` in the order they happened.
+ * last, and then learns from all. `cases` in the order they happened. `days`:
+ * how fast what they teach grows old.
  */
-export function consult(formulas: Formula[], cases: Case[], prior: number[], loss: Loss): { said: Voice[]; tested: Tested[] } {
+export function consult(formulas: Formula[], cases: Case[], prior: number[], loss: Loss, days = lasting(cases, prior, loss)): { said: Voice[]; tested: Tested[]; days: number } {
   const cut = Math.floor(cases.length * (1 - FINE.latest));
-  const [before, after] = [cases.slice(0, cut), cases.slice(cut)];
+  const [before, after, all] = [aged(cases.slice(0, cut), days), cases.slice(cut), aged(cases, days)];
   const enough = before.some(({ y }) => y) && after.length > 0;
   const told = formulas.map((formula) => (enough ? formula.read(formula.fit(before, prior, loss)) : () => 0));
   const off = told.map((fitted) => after.map(({ x, y, weight }) => weight * loss.cost(fitted(x), y)));
   const say = belief(off, after.map((one) => one.of[0]));
   const total = after.reduce((all, { weight }) => all + weight, 0) || 1;
   return {
-    said: formulas.map((formula, i) => ({ name: formula.name, off: off[i]!.reduce((sum, each) => sum + each, 0) / total, say: say[i]!, learned: say[i]! > 0 ? formula.fit(cases, prior, loss) : null })),
+    days,
+    said: formulas.map((formula, i) => ({ name: formula.name, off: off[i]!.reduce((sum, each) => sum + each, 0) / total, say: say[i]!, learned: say[i]! > 0 ? formula.fit(all, prior, loss) : null })),
     tested: after.map(({ x, y, weight }) => ({ y, weight, said: told.reduce((sum, fitted, i) => sum + say[i]! * fitted(x), 0) })),
   };
 }

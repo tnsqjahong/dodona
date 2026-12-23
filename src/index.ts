@@ -7,7 +7,8 @@ export { firstMet, hoursFrom, newsSince, openings, waiting, type News, type Open
 export { cameOf, lesson, record, unseen, type Came, type Kept, type Lesson } from "./proof.ts";
 export { learned, saysOf, type Learned, type Says, type Shape } from "./people.ts";
 export { type Doing } from "./doing.ts";
-export { featuresIn, type Feature, type Given } from "./features.ts";
+export { featuresIn, type Feature } from "./features.ts";
+export { type Given } from "./sketch.ts";
 export { FORMULAS, type Case, type Fitted, type Formula } from "./formulas.ts";
 export { knowable, type Raw, type RawAt, type Traits } from "./raw.ts";
 export { mark, score, summedUp, testsOf, type Marks, type Score, type Stretch, type Test } from "./score.ts";

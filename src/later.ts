@@ -1,11 +1,12 @@
 // A world asked about posts it has not seen, out of facts that came later.
 import { airOf } from "./air.ts";
-import { saidBy, lastBefore, thereAt, type Facts, type Post } from "./facts.ts";
+import { saidBy, thereAt, type Facts, type Post } from "./facts.ts";
 import type { Followers } from "./passing.ts";
-import { encounter, isOn } from "./memory.ts";
-import { crowdOf, eachAlone, followersAt, someOn, whoReacts, type Likely } from "./people.ts";
+import { isOn } from "./memory.ts";
+import { crowdOf, followersAt, someAlone, someOn, whoReacts, type Likely } from "./people.ts";
+import { originalOf, sketchOf, type Context } from "./sketch.ts";
 import type { Guess } from "./solve.ts";
-import { ageOf, growthOf, onward, sketchOf } from "./totals.ts";
+import { ageOf, growthOf, onward } from "./totals.ts";
 import { modelOf, type World } from "./world.ts";
 
 /** What the world held likely about one such post, next to what came. People and accounts are numbered as in the world asked. */
@@ -29,9 +30,11 @@ export function asker(world: World, all: Facts): (post: Post & { postedAt: numbe
   const there = new Map(all.accounts.map((_, i) => [here(i), i]));
   const [said, air] = [saidBy(all), airOf(all, world.lore.spans)];
   // The same variables and the same weights; only what was said since is new.
-  const context = {
+  const context: Context = {
     facts, features: world.features, said: new Map([...said].map(([account, list]) => [here(account), list])),
     air: (channel: string, account: number, at: number, words: Float64Array | null) => air(channel, there.get(account)!, at, words),
+    // Whoever answers sees what stands there by then, also what came after the world last looked.
+    there: (post, at) => new Set([...thereAt(post, at)].map(personHere)),
   };
   const postHere = new Map(facts.posts.map(({ id }, i) => [id, i]));
   const together = new Map<string, Followers>();
@@ -39,9 +42,9 @@ export function asker(world: World, all: Facts): (post: Post & { postedAt: numbe
     if (!together.has(channel)) together.set(channel, followersAt(people!, channel, facts.at));
     return together.get(channel)!;
   };
-  const some = new Map<string, Map<number, number>>();
-  const weights = (channel: string) => {
-    if (!some.has(channel)) some.set(channel, new Map(someOn(people!, channel).map(({ person, weight }) => [person, weight])));
+  const some = new Map<string, ReturnType<typeof someOn>>();
+  const someHere = (channel: string) => {
+    if (!some.has(channel)) some.set(channel, someOn(people!, channel));
     return some.get(channel)!;
   };
   return (post, who = true) => {
@@ -50,23 +53,17 @@ export function asker(world: World, all: Facts): (post: Post & { postedAt: numbe
     const index = postHere.get(post.id);
     const known = index === undefined ? null : facts.posts[index]!;
     const crowd = people?.memory.channels.get(channel)?.people;
-    // Whoever answers sees what stands there by then, also what came after the world last looked.
-    const answers = post.replyTo === null ? null : all.posts[post.replyTo]!;
-    const met = people && crowd && !known ? encounter({
-      person: facts.accounts[account]!.person, account, channel, at, text, format, traits, last: lastBefore(context.said.get(account), at),
-      there: answers && new Set([...thereAt(answers, at)].map(personHere)),
-    }) : null;
-    const likely = met && who ? whoReacts(people!, met, followers(channel)) : null;
-    const moved = likely ?? (met && eachAlone(people!, met, undefined, [...weights(channel).keys()]).map((each) => ({ ...each, weight: weights(channel).get(each.person)! })));
-    const sketch = sketchOf(context, {
-      account, channel, at, text, format, traits, reply: post.replyTo !== null, quote: post.quoteOf !== null, answers,
-    }, moved?.length ? crowdOf(people!, moved) : (index !== undefined && people?.crowds.get(index)) || null);
+    const sketch = sketchOf(context, { account, at, text, format, traits, answers: post.replyTo !== null, quotes: post.quoteOf !== null, original: originalOf(all, post) });
+    const unseen = people && crowd && !known;
+    const likely = unseen && who ? whoReacts(people, sketch, followers(channel)) : null;
+    const moved = likely ?? (unseen ? someAlone(people, sketch, someHere(channel)) : []);
+    const asked = { sketch, crowd: moved.length ? crowdOf(people!, moved) : (index !== undefined && people?.crowds.get(index)) || null };
     const numbers = [...post.numbers].flatMap(([metric, readings]) => {
       const last = readings.at(-1)!;
       const model = modelOf(world, channel, metric, account);
       if (!model || (known && last.at <= facts.at)) return [];
       const age = ageOf(last.at, at);
-      return [{ metric, at: last.at, age, guess: onward(model, sketch, known?.numbers.get(metric) ?? [], age), actual: Math.log1p(last.value), growth: growthOf(model) }];
+      return [{ metric, at: last.at, age, guess: onward(model, asked, known?.numbers.get(metric) ?? [], age), actual: Math.log1p(last.value), growth: growthOf(model) }];
     });
     if (known && numbers.length === 0) return null;
     const came = [...post.reactors].map(([person, { kinds }]) => ({ person: personHere(person), kinds })).filter(({ person }) => people && isOn(people.memory, person, channel));

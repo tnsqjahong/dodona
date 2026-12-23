@@ -20,7 +20,7 @@ export const FINE = {
   spread: 1_000,
   marks: 300,
   /** Posts about which it is asked who came more often than was to be expected; and people asked about where only the number a post gets is looked at. */
-  asked: 100,
+  asked: 300,
   some: 500,
   /** Posts on which formulas compete to say how large numbers get. */
   contest: 3_000,
@@ -42,6 +42,9 @@ export const FINE = {
   /** The latest part of what happened on which formulas compete, and one in how many posts tells a formula when to stop. */
   latest: 0.25,
   held: 5,
+  /** Cases on which it is found out how fast the past grows old, and into how many stretches the latest part is cut for that: each is foretold from all that came before it. */
+  fading: 4_000,
+  stretches: 5,
   /** Cases on which it is shown how much each variable matters. */
   shown: 500,
   /** By how much one kind of thing must have grown before all is learned anew. */

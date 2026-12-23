@@ -2,11 +2,11 @@
 // company, and where and when one more post would move most.
 import type { Facts, Post } from "./facts.ts";
 import { asker } from "./later.ts";
-import { followersAt, type Before } from "./people.ts";
+import { followersAt } from "./people.ts";
 import type { Followers } from "./passing.ts";
 import { above, countTail, striking } from "./solve.ts";
 import { FINE } from "./fine.ts";
-import { comeAlone, outlook, rangeOf, type Change, type Mover, type Range, type World } from "./world.ts";
+import { mostAlone, outlook, rangeOf, type Change, type Mover, type Range, type World } from "./world.ts";
 
 const HOUR = 3_600_000;
 const companyOf = ({ accounts }: Facts) => new Set(accounts.filter(({ company }) => company).map(({ person }) => person));
@@ -118,18 +118,9 @@ export function openings(world: World, account: string, where: { at: number; pos
   // The same people, as far as anyone has looked: who comes along with whom is the same for all of these.
   const actor = world.facts.accounts.find(({ id }) => id === account);
   const followers: Followers = world.people && actor ? followersAt(world.people, actor.channel, world.facts.at) : new Map();
-  // At one and the same time the words, still open, are the same too.
-  const before = new Map<string, Before>();
-  const kept = ({ at, post }: (typeof where)[number]) => {
-    const alike = `${at} ${post === null}`;
-    if (!before.has(alike)) before.set(alike, new Map());
-    return before.get(alike)!;
-  };
-  const open = ({ at, post }: (typeof where)[number]) => ({ account, at, text: null, format: null, replyTo: post, quoteOf: null });
-  const some = best >= where.length ? where : where.map((each) => ({ each, come: comeAlone(world, open(each), kept(each)) })).sort((a, b) => b.come - a.come).slice(0, best).map(({ each }) => each);
-  return some.map((each) => {
-    const { at, post } = each;
-    const { likely, numbers } = outlook(world, open(each), hours, followers, kept(each));
+  const open = where.map(({ at, post }) => ({ account, at, text: null, format: null, replyTo: post, quoteOf: null }));
+  return mostAlone(world, open, best).map((i) => {
+    const [{ at, post }, { likely, numbers }] = [where[i]!, outlook(world, open[i]!, hours, followers)];
     return {
       post, at, numbers,
       named: likely.reduce((sum, { chance }) => sum + chance, 0),
